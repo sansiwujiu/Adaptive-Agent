@@ -58,14 +58,26 @@ Cloud does “thinking”, device does “acting + verifying”.
 
 ## ⚙️ Installation
 
-### Device-side
+### 📱 Device-side
 
-We have supported ShowUI, OS-Atlas, UI-Tars-1.5-7B as **Device Executor**.
-#### 1️⃣ Download   
+#### 1️⃣ Download base model of Device Observer
+✅ **Suggested Model**
 
-### Cloud-side
+[![Qwen2-VL-2B](https://img.shields.io/badge/Qwen2--VL-2B-FF6F61?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct)
+[![Qwen2.5-VL-3B](https://img.shields.io/badge/Qwen2.5--VL-3B-4CAF50?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct)
+[![Qwen3-VL-2B](https://img.shields.io/badge/Qwen3--VL-2B-FFAA33?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
 
-#### 1. Clone the repository
+
+#### 2️⃣ Download based model of Device Executor
+✅ **Supported Model**
+
+[![ShowUI-2B](https://img.shields.io/badge/ShowUI-2B-00C1D4?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/showlab/ShowUI-2B)
+[![OS-Atlas-4B](https://img.shields.io/badge/OS--Atlas-4B-6A5ACD?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/OS-Copilot/OS-Atlas-Pro-4B)
+[![UI-TARS-1.5-7B](https://img.shields.io/badge/UI--TARS--1.5-7B-FF4F4F?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B)
+
+### ☁️ Cloud-side
+
+#### 1️⃣ Clone the repository
 
 ```bash
 git clone https://github.com/Yi-Biao/EcoAgent.git
@@ -73,7 +85,7 @@ cd EcoAgent
 ```
 
 
-#### 2. Python Environment
+#### 2️⃣ Python Environment
 
 ```bash
 conda create -n ecoagent python=3.12
@@ -86,51 +98,35 @@ pip install -r requirements.txt
 
 ## 📱 Device Support
 
-### Android
+### Android Emulator
+
+* Tested on **Google Pixel 6**, **[AndroidWorld benchmark]()**
+
+### Android Device
 
 * Requires **ADB** (USB debugging enabled)
-* Tested on **Google Pixel 6**, **AndroidWorld benchmark**
 
 ---
 
 ## 🚀 Run EcoAgent
 
-### 1. Run EcoAgent main loop
+### 1️⃣ Run EcoAgent main loop
 
 ```bash
 python run.py
 ```
 
-### 2. Choose the target device
+### 2️⃣ Choose the target device
 
 ```
 
 ```
 
-### 3. Input the query
+### 3️⃣ Input the query
 
 ```
 Please enter your query: Open Meituan and search for “milk tea”
 ```
-
----
-
-## 🔬 Research Contributions
-
-1. **First device–cloud collaborative mobile multi-agent system**
-   achieving cloud-level success rates with much lower cost.
-
-2. **Dual-ReACT**
-   A novel reasoning strategy that offloads heavy reasoning to the cloud while enabling lightweight device verification.
-
-3. **Device-side Pre-Understanding**
-   Converts raw screenshots into concise text → massive communication & privacy improvements.
-
-4. **Closed-loop multi-agent execution**
-   Eliminates open-loop errors and unstable agent behavior.
-
-5. **Extensive experiments on AndroidWorld**
-   demonstrating competitive performance, reduced latency, and significant cost savings.
 
 ---
 
@@ -147,5 +143,4 @@ Please enter your query: Open Meituan and search for “milk tea”
       url={https://arxiv.org/abs/2505.05440}, 
 }
 ```
-
 ---
