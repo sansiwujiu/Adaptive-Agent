@@ -1,20 +1,19 @@
 <p align="center">
-  <img src='figures/icon.png' width='150' hight='150' style="vertical-align: middle;">
-  <h1>EcoAgent</h1>
-  <h3>An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation</h3>
+  <img src='figures/icon.png' width='100' hight='100' style="vertical-align: middle;">
 </p>
+
+<h1 align="center">EcoAgent</h1>
+<h2 align="center">An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation</h2>
 
 <p align="center">
   <!-- Arxiv -->
   <a href="https://arxiv.org/abs/2505.05440">
     <img src="https://img.shields.io/badge/arXiv-Paper-B31B1B.svg?style=for-the-badge&logo=arxiv">
   </a>
-
   <!-- License -->
   <a href="https://github.com/Yi-Biao/EcoAgent/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
   </a>
-
   <!-- Python -->
   <img src="https://img.shields.io/badge/Python-3.12+-green.svg?style=for-the-badge&logo=python">
 </p>
@@ -50,9 +49,9 @@ This design enables:
 ## 🧩 System Architecture
 
 ```
-User → Cloud Planner (Dual-ReACT) → Device Executor
-                      ↑                   ↓
-            Device Observer ← Pre-Understanding
+User → Cloud Planner (Dual-ReACT/Repaln) → Device Executor
+                      ↑                                 ↓
+                      Device Observer ← Pre-Understanding
 ```
 
 Cloud does “thinking”, device does “acting + verifying”.
@@ -75,7 +74,51 @@ conda activate ecoagent
 pip install -r requirements.txt
 ```
 
-### 3️⃣ Download base models of Device-side
+### 3️⃣ Download & Configure ADB
+✅ **Download ADB**
+
+macOS (recommended via Homebrew):
+```
+brew install android-platform-tools
+```
+
+Or you can download the Platform-tools package for macOS/Linux/Windows:
+
+👉 https://developer.android.google.cn/tools/releases/platform-tools#downloads
+
+✅ **Add ADB to Your PATH**
+
+macOS/Linux:
+
+```
+export PATH="$PATH:$HOME/Library/Android/sdk/platform-tools"
+```
+
+Windows:
+
+1. Open System Properties → Advanced → Environment Variables
+2. Add the path of platform-tools to the `Path` variable like:
+```
+D:\platform-tools
+```
+
+✅ **Verify ADB Installation**
+
+```
+adb
+```
+
+If you see something like:
+
+```
+Android Debug Bridge version 1.0.41
+Version 35.0.2-12147458
+Installed as /Users/xxxx/Library/Android/sdk/platform-tools//adb
+```
+
+then ADB is successfully installed 🎉
+
+### 4️⃣ Download base models of Device-side
 ✅ **Suggested Models of Device Observer**
 
 [![Qwen2-VL-2B](https://img.shields.io/badge/Qwen2--VL-2B-FF6F61?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct)
@@ -88,7 +131,7 @@ pip install -r requirements.txt
 [![OS-Atlas-4B](https://img.shields.io/badge/OS--Atlas-4B-6A5ACD?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/OS-Copilot/OS-Atlas-Pro-4B)
 [![UI-TARS-1.5-7B](https://img.shields.io/badge/UI--TARS--1.5-7B-FF4F4F?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B)
 
-### 4️⃣ Develop the device-side base models
+### 5️⃣ Develop the device-side base models
 
 ```
 # Develop your Device Observer
@@ -112,7 +155,7 @@ vllm serve DEVICE_EXECUTOR\
 
 ### Android Emulator
 
-* Tested on **Google Pixel 6**, **[AndroidWorld benchmark]()**
+* Tested on **Google Pixel 6**, **[AndroidWorld benchmark](https://github.com/google-research/android_world)**
 
 ### Android Device
 
