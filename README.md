@@ -21,8 +21,7 @@
 
 
 
-EcoAgent is a **privacy-aware, efficient, and responsive** multi-agent framework designed for **Android mobile automation**.
-Unlike traditional cloud-only mobile agents, EcoAgent introduces a **closed-loop device–cloud collaboration** mechanism that reduces cost, latency, and data transmission while maintaining high automation performance.
+EcoAgent is a **privacy-aware, efficient, and responsive** multi-agent framework designed for **Android mobile automation**. Unlike traditional cloud-only mobile agents, EcoAgent introduces a **closed-loop device–cloud collaboration** mechanism that reduces cost, latency, and data transmission while maintaining high automation performance.
 
 <p align="center">
   <img src= 'figures/workflow.png'>
@@ -130,6 +129,7 @@ then ADB is successfully installed 🎉
 [![ShowUI-2B](https://img.shields.io/badge/ShowUI-2B-00C1D4?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/showlab/ShowUI-2B)
 [![OS-Atlas-4B](https://img.shields.io/badge/OS--Atlas-4B-6A5ACD?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/OS-Copilot/OS-Atlas-Pro-4B)
 [![UI-TARS-1.5-7B](https://img.shields.io/badge/UI--TARS--1.5-7B-FF4F4F?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B)
+[![Qwen3-VL-2B](https://img.shields.io/badge/Qwen3--VL-2B-FFAA33?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
 
 ### 5️⃣ Develop the device-side base models
 
@@ -148,7 +148,7 @@ vllm serve DEVICE_EXECUTOR\
   --trust-remote-code \
   --dtype bfloat16 \
   --port 8801 \
-  --max-model-len 8192  &
+  --max-model-len 8192
 ```
 
 ## 📱 Device Support
@@ -161,18 +161,61 @@ vllm serve DEVICE_EXECUTOR\
 
 * Requires **ADB** (USB debugging enabled)
 
+## 🔧 Configuration
+
+EcoAgent uses a unified YAML-based configuration file (`config.yaml`) to control the models.
+
+Below is the recommended configuration template:
+```
+# ============== Cloud Planner Configuration ==============
+llm:
+  # OpenAI GPT-4o for planning and replanning
+  model_name: "gpt-4o"
+  api_url: "https://api.openai.com/v1/chat/completions"
+  api_key_env_var: "OPENAI_API_KEY"
+  max_retry: 3
+  temperature: 0.0
+  max_tokens: 2000
+
+# ============== Device Executor Configuration ==============
+slm:
+  # action prediction
+  model_name: "DEVICE_EXECUTOR"
+  api_url: "http://127.0.0.1:8801/v1/chat/completions"
+  max_retry: 3
+  temperature: 0
+  max_tokens: 256
+
+# ============== Device Observer Configuration ==============
+vision:
+  # screen description
+  description_model_name: "DEVICE_OBSERVER"
+  description_api_url: "http://127.0.0.1:8800/v1/chat/completions"
+
+  # expectation summary
+  summary_model_name: "DEVICE_OBSERVER"
+  summary_api_url: "http://127.0.0.1:8800/v1/chat/completions"
+
+  max_tokens: 256
+  temperature: 0
+```
+
 ## 🚀 Run EcoAgent
 
 ### 1️⃣ Run EcoAgent main loop
 
 ```bash
-python run.py
+# Choose your agent
+python run.py --agent=eco_ui-tars
 ```
 
 ### 2️⃣ Choose the target device
 
 ```
-
+Connected devices:
+[0] emulator-5554
+[1] emulator-5556
+Select device by number (0-1):  1
 ```
 
 ### 3️⃣ Input the query
@@ -194,4 +237,7 @@ Please enter your query: Open Meituan and search for “milk tea”
       url={https://arxiv.org/abs/2505.05440}, 
 }
 ```
----
+
+## 📨 Contact
+
+Feel free to contact us: biaoyi18@gmail.com
