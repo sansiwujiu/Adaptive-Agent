@@ -1,5 +1,7 @@
 <p align="center">
-  <h1>EcoAgent: An Efficient Device–Cloud Collaborative Multi-Agent Framework for Mobile Automation</h1>
+  <img src='figures/icon.png' width='150' hight='150' style="vertical-align: middle;">
+  <h1>EcoAgent</h1>
+  <h3>An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation</h3>
 </p>
 
 <p align="center">
@@ -22,6 +24,10 @@
 
 EcoAgent is a **privacy-aware, efficient, and responsive** multi-agent framework designed for **Android mobile automation**.
 Unlike traditional cloud-only mobile agents, EcoAgent introduces a **closed-loop device–cloud collaboration** mechanism that reduces cost, latency, and data transmission while maintaining high automation performance.
+
+<p align="center">
+  <img src= 'figures/workflow.png'>
+</p>
 
 
 ## 🌟 Key Features
@@ -70,13 +76,13 @@ pip install -r requirements.txt
 ```
 
 ### 3️⃣ Download base models of Device-side
-✅ **Suggested Model of Device Observer**
+✅ **Suggested Models of Device Observer**
 
 [![Qwen2-VL-2B](https://img.shields.io/badge/Qwen2--VL-2B-FF6F61?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct)
 [![Qwen2.5-VL-3B](https://img.shields.io/badge/Qwen2.5--VL-3B-4CAF50?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct)
 [![Qwen3-VL-2B](https://img.shields.io/badge/Qwen3--VL-2B-FFAA33?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
 
-✅ **Supported Mode of Device Executor**
+✅ **Supported Models of Device Executor**
 
 [![ShowUI-2B](https://img.shields.io/badge/ShowUI-2B-00C1D4?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/showlab/ShowUI-2B)
 [![OS-Atlas-4B](https://img.shields.io/badge/OS--Atlas-4B-6A5ACD?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/OS-Copilot/OS-Atlas-Pro-4B)
