@@ -2,7 +2,7 @@
   <img src='figures/icon.png' width='100' hight='100' style="vertical-align: middle;">
 </p>
 
-<h1 align="center">EcoAgent</h1>
+<h1 align="center">EcoAgent (AAAI 2026)</h1>
 <h2 align="center">An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation</h2>
 
 <p align="center">
