@@ -227,6 +227,15 @@ Please enter your query: Open Meituan and search for “milk tea”
 ## 📜 Citation
 
 ```
+@inproceedings{yi2026ecoagent,
+  title={EcoAgent: An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation},
+  author={Yi, Biao and Hu, Xueyu and Chen, Yurun and Zhang, Shengyu and Yang, Hongxia and Wu, Fan},
+  booktitle={Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume={40},
+  number={35},
+  pages={29838--29846},
+  year={2026}
+}
 @misc{yi2025ecoagentefficientedgecloudcollaborative,
       title={EcoAgent: An Efficient Edge-Cloud Collaborative Multi-Agent Framework for Mobile Automation}, 
       author={Biao Yi and Xavier Hu and Yurun Chen and Shengyu Zhang and Hongxia Yang and Fan Wu and Fei Wu},
