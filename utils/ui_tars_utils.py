@@ -4,6 +4,30 @@ from typing import List, Optional, Tuple
 
 
 # ---------- Coordinate parsing tools (x,y compatible) ----------
+_POINT_PAIR_RE = r"(?:<point>)?\s*\[?\[?\s*(-?\d+)\s*(?:,|\s+)\s*(-?\d+)\s*\]?\]?\s*(?:</point>)?"
+
+
+def _find_point_pairs(t: str) -> List[Tuple[int, int]]:
+    """Extract UI-TARS point pairs from point/start_point/end_point arguments or tags."""
+    pairs = []
+    arg_re = re.compile(
+        rf"(?:start_point|end_point|point)\s*=\s*['\"]?{_POINT_PAIR_RE}['\"]?",
+        re.I,
+    )
+    for m in arg_re.finditer(t):
+        pairs.append((int(m.group(1)), int(m.group(2))))
+
+    if pairs:
+        return pairs
+
+    tag_re = re.compile(_POINT_PAIR_RE, re.I)
+    for m in tag_re.finditer(t):
+        raw = m.group(0)
+        if "<point>" in raw.lower() or "," in raw:
+            pairs.append((int(m.group(1)), int(m.group(2))))
+    return pairs
+
+
 def _find_xy_anywhere(t: str) -> Optional[Tuple[int, int]]:
     """
     Find the first coordinate pair in the entire action text.
@@ -14,6 +38,9 @@ def _find_xy_anywhere(t: str) -> Optional[Tuple[int, int]]:
     m = re.search(r"\bx\s*[:=]\s*(-?\d+)\s*[,;]\s*y\s*[:=]\s*(-?\d+)\b", t, re.I)
     if m:
         return int(m.group(1)), int(m.group(2))
+    point_pairs = _find_point_pairs(t)
+    if point_pairs:
+        return point_pairs[0]
     # 2) 通用 “可带括号/引号 的 x,y”
     m = re.search(r"[('\"\s]*(-?\d+)\s*,\s*(-?\d+)[)'\"]*", t)
     if m:
@@ -33,6 +60,9 @@ def _find_two_xy_anywhere(t: str) -> Optional[List[Tuple[int,int]]]:
     )
     if m:
         return [(int(m.group(1)), int(m.group(2))), (int(m.group(3)), int(m.group(4)))]
+    point_pairs = _find_point_pairs(t)
+    if len(point_pairs) >= 2:
+        return point_pairs[:2]
     # 否则抓两对 “x,y”
     pairs = re.findall(r"(-?\d+)\s*,\s*(-?\d+)", t)
     if len(pairs) >= 2:
@@ -165,7 +195,7 @@ def _split_actions(actions_text: str) -> List[str]:
 
 # ============== Executor ==============
 def execute_adb_command(cmd: str):
-    print(f"🚀 Executing: {cmd}")
+    print(f"Executing: {cmd}")
     subprocess.run(cmd, shell=True)
 
 
@@ -183,12 +213,12 @@ def run_from_response(response: str) -> int:
     for act in action_list:
         cmd = parse_action_to_adb(act.strip())
         if cmd == "echo 'Task finished'":
-            print("✅ Task finished")
+            print("Task finished")
             status = 1
             break
         elif cmd:
             execute_adb_command(cmd)
         else:
-            print(f"⚠️ Unrecognized action: {act}")
+            print(f"Unrecognized action: {act}")
             status = -1
     return status

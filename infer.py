@@ -21,12 +21,59 @@ import json
 import os
 import time
 from typing import Any, Optional
-import requests
 import time
-from config import load_config
+
+try:
+  import requests
+except ImportError:
+  requests = None
 
 
 ERROR_CALLING_LLM = 'Error calling LLM'
+
+
+class ResponseContentError(ValueError):
+  """Raised when a model response does not contain readable text content."""
+
+
+def extract_response_content(result: Any) -> str:
+  """Extract assistant text from OpenAI-compatible and common local responses."""
+  if not isinstance(result, dict):
+    raise ResponseContentError(f'Expected JSON object, got {type(result).__name__}')
+
+  error = result.get('error')
+  if error:
+    if isinstance(error, dict):
+      message = error.get('message') or json.dumps(error, ensure_ascii=False)
+    else:
+      message = str(error)
+    raise ResponseContentError(message)
+
+  choices = result.get('choices')
+  if isinstance(choices, list) and choices:
+    choice = choices[0]
+    if isinstance(choice, dict):
+      message = choice.get('message')
+      if isinstance(message, dict) and message.get('content') is not None:
+        return str(message.get('content'))
+      if choice.get('text') is not None:
+        return str(choice.get('text'))
+
+  message = result.get('message')
+  if isinstance(message, dict) and message.get('content') is not None:
+    return str(message.get('content'))
+  if result.get('content') is not None:
+    return str(result.get('content'))
+  if result.get('text') is not None:
+    return str(result.get('text'))
+
+  raise ResponseContentError('Response JSON did not include assistant content')
+
+
+def _require_requests():
+  if requests is None:
+    raise RuntimeError("The 'requests' package is required for model API calls")
+  return requests
 
 
 class Gpt4Wrapper():
@@ -51,6 +98,7 @@ class Gpt4Wrapper():
   ):
     # Load config if not provided
     if config_loader is None:
+      from config import load_config
       config_loader = load_config()
     
     llm_config = config_loader.get_llm_config()
@@ -59,6 +107,9 @@ class Gpt4Wrapper():
     self.model = model_name or llm_config.get('model_name', 'gpt-4o')
     self.openai_api_key = config_loader.get_llm_api_key()
     self.api_url = llm_config.get('api_url', 'https://api.openai-hk.com/v1/chat/completions')
+    self.max_tokens = int(llm_config.get('max_tokens', 2000))
+    self.extra_body = dict(llm_config.get('extra_body') or {})
+    self.supports_vision = bool(llm_config.get('supports_vision', True))
     
     if max_retry is None:
       max_retry = llm_config.get('max_retry', 3)
@@ -75,29 +126,28 @@ class Gpt4Wrapper():
       self,
       text_prompt: str,
   ) -> tuple[str, Optional[bool], Any]:
-    headers = {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {self.openai_api_key}',
-    }
+    headers = {'Content-Type': 'application/json'}
+    if self.openai_api_key:
+      headers['Authorization'] = f'Bearer {self.openai_api_key}'
 
     payload = {
         'model': self.model,
         'temperature': self.temperature,
         'messages': [{
             'role': 'user',
-            'content': [
-                {'type': 'text', 'text': text_prompt},
-            ],
+            'content': text_prompt,
         }],
-        'max_tokens': 2000,
+        'max_tokens': self.max_tokens,
     }
+    payload.update(self.extra_body)
 
     counter = self.max_retry
     wait_seconds = self.RETRY_WAITING_SECONDS
+    requests_client = _require_requests()
     while counter > 0:
         try:
             start_time = time.time()
-            response = requests.post(
+            response = requests_client.post(
                 self.api_url,
                 headers=headers,
                 json=payload,
@@ -113,7 +163,7 @@ class Gpt4Wrapper():
             else:
                 size_str = f"{data_bytes/1024/1024:.2f} MB"
 
-            print(f"🚀 LLM transmission data size: {size_str}")
+            print(f"LLM transmission data size: {size_str}")
             elapsed_time = (time.time() - start_time) * 1000
             print(f'Elapsed time: {elapsed_time:.3f} ms')
 
@@ -121,17 +171,24 @@ class Gpt4Wrapper():
             total_tokens = response_json.get('usage', {}).get('total_tokens', 0)
             print(total_tokens)
 
-            if response.ok and 'choices' in response.json():
+            try:
+                content = extract_response_content(response_json)
+            except ResponseContentError as e:
+                print('Error calling OpenAI API with error message: ' + str(e))
+                counter -= 1
+                time.sleep(wait_seconds)
+                wait_seconds *= 2
+                continue
+
+            if response.ok:
                 return (
-                    response.json()['choices'][0]['message']['content'],
+                    content,
                     None,
                     response,
                     total_tokens,
                 )
-            print(
-                'Error calling OpenAI API with error message: '
-                + response.json()['error']['message']
-            )
+            print('Error calling OpenAI API with status code: ' + str(response.status_code))
+            counter -= 1
             time.sleep(wait_seconds)
             wait_seconds *= 2
 
@@ -142,17 +199,22 @@ class Gpt4Wrapper():
             print('Error calling LLM, will retry soon...')
             print(e)
 
-    return "ERROR_CALLING_LLM", None, None
+    return ERROR_CALLING_LLM, None, None, 0
 
   def predict_mm(
     self,
     text_prompt: str,
     image_data_url: str,   # Modified: Input is a single data URL string
-) -> tuple[str, Optional[bool], Any]:
-    headers = {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {self.openai_api_key}',
-    }
+  ) -> tuple[str, Optional[bool], Any]:
+    # Text-only Qwen deployments cannot accept an image_url content item. The
+    # planner prompt remains usable without the screenshot (adaptive mode also
+    # supplies the Observer's current UI semantics as text).
+    if not self.supports_vision:
+      return self.predict(text_prompt)
+
+    headers = {'Content-Type': 'application/json'}
+    if self.openai_api_key:
+      headers['Authorization'] = f'Bearer {self.openai_api_key}'
 
     payload = {
         'model': self.model,
@@ -169,15 +231,17 @@ class Gpt4Wrapper():
                 }
             ],
         }],
-        'max_tokens': 2000,
+        'max_tokens': self.max_tokens,
     }
+    payload.update(self.extra_body)
 
     counter = self.max_retry
     wait_seconds = self.RETRY_WAITING_SECONDS
+    requests_client = _require_requests()
     while counter > 0:
         try:
             start_time = time.time()
-            response = requests.post(
+            response = requests_client.post(
                 self.api_url,
                 headers=headers,
                 json=payload,
@@ -193,7 +257,7 @@ class Gpt4Wrapper():
             else:
                 size_str = f"{data_bytes/1024/1024:.2f} MB"
 
-            print(f"🚀 LLM transmission data size: {size_str}")
+            print(f"LLM transmission data size: {size_str}")
             elapsed_time = (time.time() - start_time) * 1000
             print(f'Elapsed time: {elapsed_time:.3f} ms')
 
@@ -201,17 +265,24 @@ class Gpt4Wrapper():
             total_tokens = response_json.get('usage', {}).get('total_tokens', 0)
             print(total_tokens)
 
-            if response.ok and 'choices' in response.json():
+            try:
+                content = extract_response_content(response_json)
+            except ResponseContentError as e:
+                print('Error calling OpenAI API with error message: ' + str(e))
+                counter -= 1
+                time.sleep(wait_seconds)
+                wait_seconds *= 2
+                continue
+
+            if response.ok:
                 return (
-                    response.json()['choices'][0]['message']['content'],
+                    content,
                     None,
                     response,
                     total_tokens,
                 )
-            print(
-                'Error calling OpenAI API with error message: '
-                + response.json()['error']['message']
-            )
+            print('Error calling OpenAI API with status code: ' + str(response.status_code))
+            counter -= 1
             time.sleep(wait_seconds)
             wait_seconds *= 2
 
@@ -222,7 +293,7 @@ class Gpt4Wrapper():
             print('Error calling LLM, will retry soon...')
             print(e)
 
-    return "ERROR_CALLING_LLM", None, None
+    return ERROR_CALLING_LLM, None, None, 0
   
 class SLMWrapper():
   """SLM wrapper.
@@ -240,6 +311,7 @@ class SLMWrapper():
   ):
     # Load config if not provided
     if config_loader is None:
+      from config import load_config
       config_loader = load_config()
     
     slm_config = config_loader.get_slm_config()
@@ -278,8 +350,14 @@ class SLMWrapper():
                 "max_tokens": self.max_tokens,
                 "temperature": self.temperature,
             }
-    result = requests.post(self.api_url, json=payload).json()
-    return result['choices'][0]['message']['content'], None, result
+    requests_client = _require_requests()
+    result = requests_client.post(self.api_url, json=payload).json()
+    try:
+      content = extract_response_content(result)
+    except ResponseContentError as e:
+      print('Error calling SLM API with error message: ' + str(e))
+      return ERROR_CALLING_LLM, None, result
+    return content, None, result
 
   def predict(
       self,

@@ -1,0 +1,36 @@
+# Python bytecode and tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments and local environment files
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+
+# Editors and operating-system metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime artifacts; source directories remain tracked explicitly.
+data/screens/
+data/*.sqlite3
+data/*.sqlite3-*
+screen.png
+*.log
+
+# Generated experiment outputs
+experiments/results*/
+tests/
+experiments/

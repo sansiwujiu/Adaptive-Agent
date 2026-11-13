@@ -2,18 +2,58 @@
 
 # ============== LLM (Large Language Model) Configuration ==============
 llm:
-  # OpenAI GPT-4o for planning and replanning
-  model_name: "gpt-4o"
-  api_url: "https://api.openai.com/v1/chat/completions"
-  api_key_env_var: "OPENAI_API_KEY"
-  max_retry: 3
-  temperature: 0.0
-  max_tokens: 2000
+  # Change this value, use --cloud-profile, or set ECOAGENT_CLOUD_PROFILE.
+  active_profile: "gpt4o"
+  profiles:
+    gpt4o:
+      model_name: "gpt-4o"
+      api_url: "https://aihubmix.com/v1/chat/completions"
+      api_key_env_var: "OPENAI_API_KEY"
+      api_key_required: true
+      max_retry: 3
+      temperature: 0.0
+      max_tokens: 2000
+      supports_vision: true
+
+    qwen3_14b:
+      # Must match the model id returned by your OpenAI-compatible server.
+      model_name: "Qwen3-14B-AWQ"
+      api_url: "http://127.0.0.1:8803/v1/chat/completions"
+      api_key_required: false
+      max_retry: 3
+      temperature: 0.0
+      max_tokens: 2000
+      supports_vision: false
+      # vLLM/Qwen3: return the final answer directly instead of thinking text.
+      extra_body:
+        chat_template_kwargs:
+          enable_thinking: false
+
+    deepseek:
+      # Official DeepSeek OpenAI-compatible chat endpoint. The cloud planner
+      # consumes text UI semantics; it does not require a vision-capable model.
+      model_name: "deepseek-v4-pro"
+      api_url: "https://api.deepseek.com/chat/completions"
+      api_key_env_var: "DEEPSEEK_API_KEY"
+      api_key_required: true
+      max_retry: 3
+      temperature: 0.0
+      # Keep thinking enabled, but use a short reasoning pass so the final
+      # structured plan is not displaced by an excessively long trace.
+      max_tokens: 16384
+      cloud_wait_budget_seconds: 120
+      supports_vision: false
+      extra_body:
+        reasoning_effort: "high"
+        thinking:
+          type: "enabled"
+        response_format:
+          type: "json_object"
 
 # ============== Device Executor Configuration ==============
 slm:
   # action prediction
-  model_name: "DEVICE_EXECUTOR"
+  model_name: "mai-ui"
   api_url: "http://127.0.0.1:8801/v1/chat/completions"
   max_retry: 3
   temperature: 0
@@ -31,3 +71,44 @@ vision:
   
   max_tokens: 256
   temperature: 0
+
+# ============== Local Mini-Planner Configuration ==============
+# This is intentionally separate from the MAI-UI device executor.
+mini_planner:
+  model_name: "Qwen3-4B"
+  api_url: "http://127.0.0.1:8802/v1/chat/completions"
+  timeout_seconds: 60
+  max_tokens: 512
+  temperature: 0.0
+  max_retries: 3
+  extra_body:
+    chat_template_kwargs:
+      enable_thinking: false
+
+# ============== Connectivity-Adaptive Runtime ==============
+adaptive:
+  enabled: true
+  database_path: "data/ecoagent_state.sqlite3"
+  whitelist_path: "config/task_whitelist.yaml"
+  cloud_wait_budget_seconds: 60
+  sync_retry_limit: 3
+  local_retry_limit: 2
+  no_progress_limit: 2
+  # Repair the full remaining cloud plan when one semantic step remains
+  # incomplete after this many atomic actions, even if the UI keeps changing.
+  cloud_step_attempt_limit: 2
+  sync:
+    transport: "http"
+    api_url: "http://127.0.0.1:8804/v1/sync"
+    api_key_env_var: "ECOAGENT_SYNC_API_KEY"
+    timeout_seconds: 15
+    max_retries: 3
+  connectivity:
+    window_seconds: 30
+    window_max_requests: 5
+    offline_failure_threshold: 3
+    recovery_success_threshold: 3
+    degraded_success_threshold: 2
+    recovery_min_interval_seconds: 2
+    slow_plan_threshold_seconds: 20
+    observation_ttl_seconds: 30

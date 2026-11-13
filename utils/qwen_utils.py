@@ -93,7 +93,7 @@ def parse_action_to_adb(tool_json: dict) -> Optional[str]:
 # ============== Execute ADB command ==============
 def execute_adb_command(cmd: str):
     """Execute ADB command via shell."""
-    print(f"🚀 Executing: {cmd}")
+    print(f"Executing: {cmd}")
     subprocess.run(cmd, shell=True)
 
 

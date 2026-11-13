@@ -1,0 +1,69 @@
+# Local Mini-Planner whitelist, schema version 1.
+#
+# The shipped file is deny-by-default. Add reviewed task rules under `tasks`.
+# Each rule matches the COMPLETE user goal, not an individual action or prefix.
+version: 1
+tasks:
+  - task_type: OPEN_SPECIFIC_APP
+    enabled: true
+    required_parameters: [app_name]
+    goal_patterns:
+      - "(?:open|launch)\\s+.+"
+    allowed_actions: [OPEN_APP, TAP, SWIPE, PRESS_BACK]
+    max_risk_level: LOW
+    allow_compound_goal: false
+
+  - task_type: NAVIGATE_SETTINGS_PAGE
+    enabled: true
+    required_parameters: [page_name]
+    goal_patterns:
+      - "(?:open|navigate to|go to)\\s+(?:the\\s+)?(?:.+\\s+)?(?:settings|settings page)"
+      - "(?:open|navigate to|go to)\\s+.+\\s+(?:in|under)\\s+settings"
+    allowed_actions: [OPEN_APP, TAP, SWIPE, PRESS_BACK]
+    max_risk_level: LOW
+    allow_compound_goal: false
+
+  - task_type: SEARCH_WITHIN_APP
+    enabled: true
+    required_parameters: [app_name, query]
+    goal_patterns:
+      - "(?:open|launch)\\s+.+\\s+and\\s+(?:search for|find)\\s+.+"
+      - "(?:search for|find)\\s+.+\\s+in\\s+.+"
+    allowed_actions: [OPEN_APP, TAP, SWIPE, PRESS_BACK, TYPE_TEXT, SUBMIT_SEARCH]
+    max_risk_level: LOW
+    allow_compound_goal: true
+
+  - task_type: READ_ONLY_QUERY
+    enabled: true
+    required_parameters: [app_name, query]
+    goal_patterns:
+      - "(?:find|show|check|what|when|how many|list)\\s+.+"
+    allowed_actions: [OPEN_APP, TAP, SWIPE, PRESS_BACK, TYPE_TEXT, SUBMIT_SEARCH, READ_RESULT]
+    max_risk_level: LOW
+    allow_compound_goal: false
+
+  # AndroidWorld runs in a resettable benchmark emulator and supplies its own
+  # deterministic task initializer/evaluator. This explicit type keeps general
+  # free-form tasks denied while allowing controlled failover experiments.
+  - task_type: ANDROID_WORLD_TASK
+    enabled: true
+    required_parameters: [task_name]
+    task_names:
+      - OpenAppTaskEval
+      - SystemWifiTurnOff
+      - SystemBluetoothTurnOn
+    goal_patterns:
+      - ".+"
+    allowed_actions: [OPEN_APP, TAP, LONG_PRESS, SWIPE, TYPE_TEXT, SUBMIT, PRESS_BACK, PRESS_HOME, ANSWER]
+    max_risk_level: MEDIUM
+    allow_compound_goal: true
+
+# Example for an additional reviewed task type:
+#   - task_type: OPEN_SPECIFIC_APP
+#     enabled: true
+#     required_parameters: [app_name]
+#     goal_patterns:
+#       - "(?:open|launch)\\s+.+"
+#     allowed_actions: [OPEN_APP, TAP, SWIPE, PRESS_BACK]
+#     max_risk_level: LOW
+#     allow_compound_goal: false

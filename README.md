@@ -169,13 +169,44 @@ Below is the recommended configuration template:
 ```
 # ============== Cloud Planner Configuration ==============
 llm:
-  # OpenAI GPT-4o for planning and replanning
-  model_name: "gpt-4o"
-  api_url: "https://api.openai.com/v1/chat/completions"
-  api_key_env_var: "OPENAI_API_KEY"
-  max_retry: 3
-  temperature: 0.0
-  max_tokens: 2000
+  active_profile: "gpt4o"
+  profiles:
+    gpt4o:
+      model_name: "gpt-4o"
+      api_url: "https://aihubmix.com/v1/chat/completions"
+      api_key_env_var: "OPENAI_API_KEY"
+      api_key_required: true
+      supports_vision: true
+      max_retry: 3
+      temperature: 0.0
+      max_tokens: 2000
+
+    qwen3_14b:
+      model_name: "Qwen3-14B-AWQ"
+      api_url: "http://127.0.0.1:8803/v1/chat/completions"
+      api_key_required: false
+      supports_vision: false
+      max_retry: 3
+      temperature: 0.0
+      max_tokens: 2000
+      extra_body:
+        chat_template_kwargs:
+          enable_thinking: false
+
+    deepseek:
+      model_name: "deepseek-flash"
+      api_url: "https://api.deepseek.com/chat/completions"
+      api_key_env_var: "DEEPSEEK_API_KEY"
+      api_key_required: true
+      supports_vision: false
+      max_retry: 3
+      temperature: 0.0
+      max_tokens: 4096
+      extra_body:
+        thinking:
+          type: "disabled"
+        response_format:
+          type: "json_object"
 
 # ============== Device Executor Configuration ==============
 slm:
@@ -209,6 +240,27 @@ vision:
 python run.py --agent=eco_ui-tars
 ```
 
+Select the cloud planner without editing the YAML:
+
+```bash
+# OpenAI-compatible GPT-4o endpoint
+python run.py --agent eco_mai-ui --cloud-profile gpt4o
+
+# Local OpenAI-compatible/vLLM Qwen3-14B endpoint
+python run.py --agent eco_mai-ui --cloud-profile qwen3_14b
+
+# Official DeepSeek API (set DEEPSEEK_API_KEY first)
+python run.py --agent eco_mai-ui --cloud-profile deepseek
+```
+
+The Qwen model id and URL must match your server. The included profile uses
+`Qwen3-14B-AWQ` at port `8803`; update those two values if your deployment is
+different. `ECOAGENT_CLOUD_PROFILE` can also select a profile. Local endpoints
+may be keyless; GPT-4o still reads `OPENAI_API_KEY`.
+DeepSeek reads `DEEPSEEK_API_KEY`. Cloud profile names are validated from
+`llm.profiles`, so adding another profile to `config.yaml` does not require a
+corresponding command-line code change.
+
 ### 2️⃣ Choose the target device
 
 ```
@@ -223,6 +275,72 @@ Select device by number (0-1):  1
 ```
 Please enter your query: Open Meituan and search for “milk tea”
 ```
+
+### AndroidWorld benchmark
+
+EcoAgent now includes an AndroidWorld-compatible agent adapter and a
+reproducible single-task runner. See
+[`docs/ANDROID_WORLD.md`](docs/ANDROID_WORLD.md) for emulator setup, the first
+run, official scoring, and result files.
+
+```bash
+python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --seed 0
+```
+
+## Connectivity-adaptive runtime
+
+The repository now also contains the first device-side implementation of the
+connectivity-adaptive architecture in `adaptive/`. It adds:
+
+* a versioned `TaskState` state machine (`CLOUD`, `HANDOVER`, `LOCAL`, `SYNC`,
+  `SAFE_WAIT`, `COMPLETED`, and `ABORTED`);
+* SQLite persistence for snapshots, structured events, safe checkpoints,
+  Action Trace, Action Ledger, and synchronization outbox batches;
+* hysteretic cloud-connectivity monitoring;
+* an independent Qwen3-4B single-step Mini-Planner;
+* configurable, deny-by-default local task admission;
+* action-level safety decisions, one-shot confirmations, and side-effect
+  duplicate prevention;
+* incremental synchronization contracts that can be connected to a future
+  cloud service.
+
+The MAI-UI/UI-TARS executor adapters emit at most one atomic GUI action per
+round. The Observer must settle that action before the orchestrator can issue
+another one. Legacy and adaptive modes both use the observer transport and
+structured transition judgment implemented by `agent/eco.py`; the adaptive
+layer does not maintain a second observer client or separate model settings.
+
+In adaptive mode, the cloud planner returns the complete ordered plan from the
+current UI to the end of the user goal (`FULL_REMAINING_TASK`). The device
+durably caches that full cloud plan in `TaskState`/SQLite before execution.
+Only after control is committed to `LOCAL` does the Qwen3-4B Mini-Planner use
+one-step rolling planning; creating a local step does not erase the cached
+cloud-plan snapshot.
+
+Configuration is in `config.yaml`. Local task rules are intentionally kept in
+`config/task_whitelist.yaml`; see `docs/TASK_WHITELIST.md`. The cloud transport
+contract is documented in `docs/CLOUD_SYNC_INTERFACE.md`.
+
+Run the complete test suite with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Run the adaptive device loop (the default runtime) with MAI-UI:
+
+```bash
+python run.py --agent eco_mai-ui --runtime adaptive --task-type GENERIC
+```
+
+For local failover, replace `GENERIC` with a task type defined in
+`config/task_whitelist.yaml` and pass its required parameters, for example:
+
+```bash
+python run.py --agent eco_mai-ui --runtime adaptive --task-type OPEN_SPECIFIC_APP --task-param app_name=Settings
+```
+
+The original execution loop is still available with `--runtime legacy`.
 
 ## 📜 Citation
 

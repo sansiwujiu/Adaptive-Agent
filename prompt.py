@@ -241,3 +241,36 @@ Rules:
 - If finishing, use action=terminate in the tool call.
 Quest: {goal}"""
 
+ACTION_PROMPT_MAIUI = """
+You are a GUI agent. You are given a task and a screenshot. You need to perform the next action to complete the task.
+
+## Output Format
+Return the thinking process inside <think>...</think>, and return exactly one JSON function call inside <tool_call>...</tool_call>.
+
+Example:
+<think>I need to tap the search box.</think>
+<tool_call>
+{{"name":"mobile_use","arguments":{{"action":"click","coordinate":[500,800]}}}}
+</tool_call>
+
+## Action Space
+{{"action":"click","coordinate":[x,y]}}
+{{"action":"long_press","coordinate":[x,y]}}
+{{"action":"type","text":"text to input"}}
+{{"action":"swipe","direction":"up or down or left or right","coordinate":[x,y]}}
+{{"action":"open","text":"app_name"}}
+{{"action":"drag","start_coordinate":[x1,y1],"end_coordinate":[x2,y2]}}
+{{"action":"system_button","button":"back or home or menu or enter"}}
+{{"action":"wait"}}
+{{"action":"terminate","status":"success or fail"}}
+{{"action":"answer","text":"xxx"}}
+
+Coordinates must be integers in the range 0-999, where [0,0] is the top-left and [999,999] is the bottom-right of the screenshot.
+
+## Current subtask
+{goal}
+
+For action=type, provide the complete intended value for the focused field.
+The runtime replaces existing field content; do not emit only a suffix or a
+single corrective character.
+"""

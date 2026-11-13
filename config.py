@@ -30,9 +30,46 @@ class ConfigLoader:
         if self.config is None:
             raise ValueError(f"Config file is empty: {config_path}")
 
-    def get_llm_config(self) -> Dict[str, Any]:
-        """Get LLM (Large Language Model) configuration."""
-        return self.config.get('llm', {})
+        self._llm_profile_override: Optional[str] = None
+
+    def set_llm_profile(self, profile_name: Optional[str]) -> None:
+        """Override the configured cloud-planner profile for this process."""
+        self._llm_profile_override = profile_name
+
+    def get_llm_config(self, profile_name: Optional[str] = None) -> Dict[str, Any]:
+        """Get the selected cloud-planner configuration.
+
+        Both the legacy flat ``llm`` mapping and the profile-based format are
+        supported. Selection precedence is: explicit argument/process override,
+        ``ECOAGENT_CLOUD_PROFILE``, then ``llm.active_profile``.
+        """
+        llm_config = self.config.get('llm', {})
+        profiles = llm_config.get('profiles')
+        if not profiles:
+            return llm_config
+
+        selected = (
+            profile_name
+            or self._llm_profile_override
+            or os.environ.get('ECOAGENT_CLOUD_PROFILE')
+            or llm_config.get('active_profile')
+        )
+        if not selected:
+            raise ValueError("llm.active_profile must be set when llm.profiles is used")
+        if selected not in profiles:
+            available = ", ".join(sorted(profiles))
+            raise ValueError(
+                f"Unknown cloud LLM profile {selected!r}. Available profiles: {available}"
+            )
+
+        shared = {
+            key: value
+            for key, value in llm_config.items()
+            if key not in {'active_profile', 'profiles'}
+        }
+        resolved = {**shared, **profiles[selected]}
+        resolved['profile_name'] = selected
+        return resolved
 
     def get_slm_config(self) -> Dict[str, Any]:
         """Get SLM (Small Language Model / UI-TARS) configuration."""
@@ -45,6 +82,14 @@ class ConfigLoader:
     def get_m3a_config(self) -> Dict[str, Any]:
         """Get M3A model configuration."""
         return self.config.get('m3a', {})
+
+    def get_mini_planner_config(self) -> Dict[str, Any]:
+        """Get the independent local Mini-Planner configuration."""
+        return self.config.get('mini_planner', {})
+
+    def get_adaptive_config(self) -> Dict[str, Any]:
+        """Get connectivity, persistence, whitelist, and budget settings."""
+        return self.config.get('adaptive', {})
 
     def get_api_key(self, env_var_name: str) -> str:
         """Get API key from environment variable.
@@ -63,11 +108,22 @@ class ConfigLoader:
             raise RuntimeError(f"Environment variable '{env_var_name}' is not set. Please set it before running the agent.")
         return api_key
 
-    def get_llm_api_key(self) -> str:
-        """Get LLM API key from environment variable."""
+    def get_llm_api_key(self) -> Optional[str]:
+        """Get the selected LLM API key, allowing keyless local endpoints."""
         llm_config = self.get_llm_config()
-        env_var = llm_config.get('api_key_env_var', 'OPENAI_API_KEY')
-        return self.get_api_key(env_var)
+        if llm_config.get('api_key'):
+            return str(llm_config['api_key'])
+        env_var = llm_config.get('api_key_env_var')
+        api_key = os.environ.get(env_var) if env_var else None
+        if api_key:
+            return api_key
+        if not llm_config.get('api_key_required', True):
+            return None
+        env_var = env_var or 'OPENAI_API_KEY'
+        raise RuntimeError(
+            f"Environment variable '{env_var}' is not set. "
+            "Please set it before running the agent."
+        )
 
     def get_m3a_api_key(self) -> str:
         """Get M3A API key from environment variable."""
