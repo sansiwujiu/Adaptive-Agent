@@ -1,0 +1,38 @@
+[
+  {
+    "id": "open_settings",
+    "goal": "Open the Settings app",
+    "task_type": "OPEN_SPECIFIC_APP",
+    "task_params": {"app_name": "Settings"},
+    "max_actions": 30
+  },
+  {
+    "id": "settings_bluetooth",
+    "goal": "Open the Bluetooth settings page",
+    "task_type": "NAVIGATE_SETTINGS_PAGE",
+    "task_params": {"page_name": "Bluetooth"},
+    "max_actions": 30
+  },
+  {
+    "id": "settings_search_battery",
+    "goal": "Open Settings and search for Battery",
+    "task_type": "SEARCH_WITHIN_APP",
+    "task_params": {"app_name": "Settings", "query": "Battery"},
+    "max_actions": 30
+  },
+  {
+    "id": "recovery_battery_saver",
+    "goal": "Open Settings and search for Battery Saver, then open the Battery Saver settings page",
+    "task_type": "SEARCH_WITHIN_APP",
+    "task_params": {
+      "app_name": "Settings",
+      "query": "Battery Saver",
+      "completion_evidence": ["Battery Saver settings page"],
+      "completion_ui": {
+        "package": "com.android.settings",
+        "toolbar_content_desc": "Battery Saver"
+      }
+    },
+    "max_actions": 30
+  }
+]

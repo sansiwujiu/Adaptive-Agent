@@ -1,370 +1,155 @@
-<p align="center">
-  <img src='figures/icon.png' width='100' hight='100' style="vertical-align: middle;">
-</p>
+# Adaptive-Agent
 
-<h1 align="center">EcoAgent (AAAI 2026)</h1>
-<h2 align="center">An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation</h2>
+Adaptive-Agent 是一个面向 Android 自动化的端云协同智能体原型。项目研究设备如何在云端规划中断时安全接管任务，并在恢复连接后继续执行。
 
-<p align="center">
-  <!-- Arxiv -->
-  <a href="https://arxiv.org/abs/2505.05440">
-    <img src="https://img.shields.io/badge/arXiv-Paper-B31B1B.svg?style=for-the-badge&logo=arxiv">
-  </a>
-  <!-- License -->
-  <a href="https://github.com/Yi-Biao/EcoAgent/blob/main/LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
-  </a>
-  <!-- Python -->
-  <img src="https://img.shields.io/badge/Python-3.12+-green.svg?style=for-the-badge&logo=python">
-</p>
+云端模型负责全局规划和复杂推理，其可用性依赖网络连接。端侧模型可在本地运行，其复杂任务规划能力受设备算力和模型规模限制。移动端可能在规划、执行或验证时遇到延迟、超时或断网。连接恢复后，设备界面也可能已经变化。Adaptive-Agent 将任务进度和规划控制权一起记录，使设备能够判断旧计划是否仍可执行，并从当前状态续接任务。
 
+## 当前进度
 
+截至 2026 年 12 月 2 日，已冻结自适应运行时的实验基线 `experiment-freeze-20261113`（`9dac3a8`）。
 
+| 阶段 | 进度 |
+| --- | --- |
+| 核心实现 | 已实现完整云端计划缓存、本地单步规划、安全交接、SQLite 状态持久化和 HTTP 增量同步。 |
+| 单元测试 | 151 项通过，覆盖规划、执行、任务完成判定、控制权交接、同步和改名兼容性。 |
+| 实验评估 | 已完成 AndroidWorld 冒烟测试和四种策略的先导实验，正在准备正式多种子评测。详见[实验结果](#实验结果)。 |
 
-EcoAgent is a **privacy-aware, efficient, and responsive** multi-agent framework designed for **Android mobile automation**. Unlike traditional cloud-only mobile agents, EcoAgent introduces a **closed-loop device–cloud collaboration** mechanism that reduces cost, latency, and data transmission while maintaining high automation performance.
+## 研究问题
 
-<p align="center">
-  <img src= 'figures/workflow.png'>
-</p>
+- **弱网可用性**。比较稳定连接、弱网和云端暂时不可用时的任务完成情况，观察设备接管后能否继续推进任务。
+- **交接一致性**。检查控制权切换时，已完成步骤、界面状态和剩余计划能否保持一致，以及恢复连接时能否拒绝过期计划。
+- **安全与开销**。检查安全管理器与动作账本能否拦截重复提交、重复发送等副作用，并记录等待、同步和额外模型调用的开销。
 
+## 自适应运行时
 
-## 🌟 Key Features
+1. **在线规划**。云端根据当前界面生成从当前状态到任务结束的完整计划，设备将计划写入 SQLite。执行器每轮只发出一个 GUI 动作，由观察器确认结果。
+2. **断网接管**。当云端不可用且需要新计划时，设备检查任务白名单、当前界面、安全检查点和未决副作用。满足条件后，由本地 Qwen3-4B 逐步规划。需要暂停执行时，运行时可以进入安全等待状态。
+3. **恢复连接**。设备通过 HTTP 同步离线期间的事件和动作记录。收到同步确认并通过续接计划校验后，控制权交还云端。
 
-### 🔄 Closed-loop Device–Cloud Collaborative Multi-Agent Architecture
+### 分级续作与状态协调
 
-EcoAgent deploys:
+- **优先沿用有效缓存**。云端暂不可用时，设备先检查当前云端计划步骤是否允许离线执行、前置条件是否符合当前界面。若缓存计划仍然有效，则继续执行其中的安全步骤。需要新计划时，再判断本地接管条件。条件不足时进入 `SAFE_WAIT`。
+- **随执行保存进度**。共享任务状态保存已完成步骤、已验证的目标事实、当前界面和近期动作，供重规划时检查哪些工作已经完成。交接时递增 `controller_epoch`，用新的控制纪元区分交接前后的规划请求。
+- **确认同步后恢复云端控制**。连接稳定后，设备暂停新的本地规划，上传自上次云端确认以来的增量事件。这些事件记录动作、界面观察、任务步骤进展和异常。设备核对同步确认覆盖的事件和状态版本，再按 `state_version`、`controller_epoch` 和当前界面校验新的云端计划。[控制权状态机](docs/SYSTEM_MODELING.md#7-控制权状态机)
 
-* **Cloud-based Planning Agent** (LLM reasoning / long-horizon planning)
-* **Device-based Execution Agent** (action generation + local tool execution)
-* **Device-based Observation Agent** (lightweight verification + screen understanding)
+## 快速开始
 
-This design enables:
+使用 Python 3.12 环境，安装依赖，并将 Android SDK Platform-Tools 加入 `PATH`。启动模拟器或连接开启 USB 调试的设备。
 
-* Lower latency
-* Reduced cloud computation
-* Privacy-preserving automation
-* Closed-loop feedback for higher reliability
-
-## 🧩 System Architecture
-
-```
-User → Cloud Planner (Dual-ReACT/Repaln) → Device Executor
-                      ↑                                 ↓
-                      Device Observer ← Pre-Understanding
+```powershell
+git clone https://github.com/sansiwujiu/Adaptive-Agent.git
+cd Adaptive-Agent
+python -m pip install PyYAML requests
+adb devices
 ```
 
-Cloud does “thinking”, device does “acting + verifying”.
+在 [config.yaml](config.yaml) 中将模型名称和接口地址改为实际部署的值。示例配置使用以下本地端口。
 
-## ⚙️ Installation
+| 端口 | 服务 | 配置项 |
+| --- | --- | --- |
+| 8800 | 设备端观察器 | `vision` |
+| 8801 | 设备端执行器，如 MAI-UI | `slm` |
+| 8802 | 本地单步规划器 Qwen3-4B | `mini_planner` |
+| 8803 | 本地 Qwen3-14B 规划服务 | `llm.profiles.qwen3_14b` |
+| 8804 | HTTP 状态同步服务 | `adaptive.sync` |
 
-### 1️⃣ Clone the repository
+下面以本地 Qwen3-14B 作为云端角色运行“打开设置”示例。启动后选择设备，并输入 `Open the Settings app`。如改用 `gpt4o` 或 `deepseek`，分别通过环境变量 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY` 提供凭据。
 
-```bash
-git clone https://github.com/Yi-Biao/EcoAgent.git
-cd EcoAgent
+```powershell
+python run.py --agent mai-ui --cloud-profile qwen3_14b --task-type OPEN_SPECIFIC_APP --task-param app_name=Settings
 ```
 
+也可以用环境变量 `ADAPTIVE_AGENT_CLOUD_PROFILE` 设置默认规划配置。验证断网接管后的回切时，另开终端启动同步服务。服务端和客户端可通过 `ADAPTIVE_AGENT_SYNC_API_KEY` 配置认证。
 
-### 2️⃣ Python Environment
-
-```bash
-conda create -n ecoagent python=3.12
-conda activate ecoagent
-pip install -r requirements.txt
+```powershell
+python -m adaptive.sync_server --host 127.0.0.1 --port 8804 --database data/cloud_sync.sqlite3
 ```
 
-### 3️⃣ Download & Configure ADB
-✅ **Download ADB**
+旧脚本中的 `--agent eco_mai-ui` 等参数仍可使用。旧版 `ECOAGENT_CLOUD_PROFILE` 和 `ECOAGENT_SYNC_API_KEY` 在未设置对应的新环境变量时生效。新安装默认将任务状态写入 `data/adaptive_agent_state.sqlite3`。如果只有旧版默认数据库，运行时会继续使用已有文件。
 
-macOS (recommended via Homebrew):
-```
-brew install android-platform-tools
-```
+## 运行实验
 
-Or you can download the Platform-tools package for macOS/Linux/Windows:
-
-👉 https://developer.android.google.cn/tools/releases/platform-tools#downloads
-
-✅ **Add ADB to Your PATH**
-
-macOS/Linux:
-
-```
-export PATH="$PATH:$HOME/Library/Android/sdk/platform-tools"
-```
-
-Windows:
-
-1. Open System Properties → Advanced → Environment Variables
-2. Add the path of platform-tools to the `Path` variable like:
-```
-D:\platform-tools
-```
-
-✅ **Verify ADB Installation**
-
-```
-adb
-```
-
-If you see something like:
-
-```
-Android Debug Bridge version 1.0.41
-Version 35.0.2-12147458
-Installed as /Users/xxxx/Library/Android/sdk/platform-tools//adb
-```
-
-then ADB is successfully installed 🎉
-
-### 4️⃣ Download base models of Device-side
-✅ **Suggested Models of Device Observer**
-
-[![Qwen2-VL-2B](https://img.shields.io/badge/Qwen2--VL-2B-FF6F61?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct)
-[![Qwen2.5-VL-3B](https://img.shields.io/badge/Qwen2.5--VL-3B-4CAF50?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct)
-[![Qwen3-VL-2B](https://img.shields.io/badge/Qwen3--VL-2B-FFAA33?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
-
-✅ **Supported Models of Device Executor**
-
-[![ShowUI-2B](https://img.shields.io/badge/ShowUI-2B-00C1D4?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/showlab/ShowUI-2B)
-[![OS-Atlas-4B](https://img.shields.io/badge/OS--Atlas-4B-6A5ACD?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/OS-Copilot/OS-Atlas-Pro-4B)
-[![UI-TARS-1.5-7B](https://img.shields.io/badge/UI--TARS--1.5-7B-FF4F4F?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B)
-[![Qwen3-VL-2B](https://img.shields.io/badge/Qwen3--VL-2B-FFAA33?style=for-the-badge\&logo=huggingface\&logoColor)](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
-
-### 5️⃣ Develop the device-side base models
-
-```
-# Develop your Device Observer
-CUDA_VISIBLE_DEVICES=0 \
-vllm serve DEVICE_OBSERVER \
-  --trust-remote-code \
-  --dtype bfloat16 \
-  --port 8800 \
-  --max-model-len 8192 &
-
-# Develop your Device Executor
-CUDA_VISIBLE_DEVICES=0 \
-vllm serve DEVICE_EXECUTOR\
-  --trust-remote-code \
-  --dtype bfloat16 \
-  --port 8801 \
-  --max-model-len 8192
-```
-
-## 📱 Device Support
-
-### Android Emulator
-
-* Tested on **Google Pixel 6**, **[AndroidWorld benchmark](https://github.com/google-research/android_world)**
-
-### Android Device
-
-* Requires **ADB** (USB debugging enabled)
-
-## 🔧 Configuration
-
-EcoAgent uses a unified YAML-based configuration file (`config.yaml`) to control the models.
-
-Below is the recommended configuration template:
-```
-# ============== Cloud Planner Configuration ==============
-llm:
-  active_profile: "gpt4o"
-  profiles:
-    gpt4o:
-      model_name: "gpt-4o"
-      api_url: "https://aihubmix.com/v1/chat/completions"
-      api_key_env_var: "OPENAI_API_KEY"
-      api_key_required: true
-      supports_vision: true
-      max_retry: 3
-      temperature: 0.0
-      max_tokens: 2000
-
-    qwen3_14b:
-      model_name: "Qwen3-14B-AWQ"
-      api_url: "http://127.0.0.1:8803/v1/chat/completions"
-      api_key_required: false
-      supports_vision: false
-      max_retry: 3
-      temperature: 0.0
-      max_tokens: 2000
-      extra_body:
-        chat_template_kwargs:
-          enable_thinking: false
-
-    deepseek:
-      model_name: "deepseek-flash"
-      api_url: "https://api.deepseek.com/chat/completions"
-      api_key_env_var: "DEEPSEEK_API_KEY"
-      api_key_required: true
-      supports_vision: false
-      max_retry: 3
-      temperature: 0.0
-      max_tokens: 4096
-      extra_body:
-        thinking:
-          type: "disabled"
-        response_format:
-          type: "json_object"
-
-# ============== Device Executor Configuration ==============
-slm:
-  # action prediction
-  model_name: "DEVICE_EXECUTOR"
-  api_url: "http://127.0.0.1:8801/v1/chat/completions"
-  max_retry: 3
-  temperature: 0
-  max_tokens: 256
-
-# ============== Device Observer Configuration ==============
-vision:
-  # screen description
-  description_model_name: "DEVICE_OBSERVER"
-  description_api_url: "http://127.0.0.1:8800/v1/chat/completions"
-
-  # expectation summary
-  summary_model_name: "DEVICE_OBSERVER"
-  summary_api_url: "http://127.0.0.1:8800/v1/chat/completions"
-
-  max_tokens: 256
-  temperature: 0
-```
-
-## 🚀 Run EcoAgent
-
-### 1️⃣ Run EcoAgent main loop
-
-```bash
-# Choose your agent
-python run.py --agent=eco_ui-tars
-```
-
-Select the cloud planner without editing the YAML:
-
-```bash
-# OpenAI-compatible GPT-4o endpoint
-python run.py --agent eco_mai-ui --cloud-profile gpt4o
-
-# Local OpenAI-compatible/vLLM Qwen3-14B endpoint
-python run.py --agent eco_mai-ui --cloud-profile qwen3_14b
-
-# Official DeepSeek API (set DEEPSEEK_API_KEY first)
-python run.py --agent eco_mai-ui --cloud-profile deepseek
-```
-
-The Qwen model id and URL must match your server. The included profile uses
-`Qwen3-14B-AWQ` at port `8803`; update those two values if your deployment is
-different. `ECOAGENT_CLOUD_PROFILE` can also select a profile. Local endpoints
-may be keyless; GPT-4o still reads `OPENAI_API_KEY`.
-DeepSeek reads `DEEPSEEK_API_KEY`. Cloud profile names are validated from
-`llm.profiles`, so adding another profile to `config.yaml` does not require a
-corresponding command-line code change.
-
-### 2️⃣ Choose the target device
-
-```
-Connected devices:
-[0] emulator-5554
-[1] emulator-5556
-Select device by number (0-1):  1
-```
-
-### 3️⃣ Input the query
-
-```
-Please enter your query: Open Meituan and search for “milk tea”
-```
-
-### AndroidWorld benchmark
-
-EcoAgent now includes an AndroidWorld-compatible agent adapter and a
-reproducible single-task runner. See
-[`docs/ANDROID_WORLD.md`](docs/ANDROID_WORLD.md) for emulator setup, the first
-run, official scoring, and result files.
-
-```bash
-python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --seed 0
-```
-
-## Connectivity-adaptive runtime
-
-The repository now also contains the first device-side implementation of the
-connectivity-adaptive architecture in `adaptive/`. It adds:
-
-* a versioned `TaskState` state machine (`CLOUD`, `HANDOVER`, `LOCAL`, `SYNC`,
-  `SAFE_WAIT`, `COMPLETED`, and `ABORTED`);
-* SQLite persistence for snapshots, structured events, safe checkpoints,
-  Action Trace, Action Ledger, and synchronization outbox batches;
-* hysteretic cloud-connectivity monitoring;
-* an independent Qwen3-4B single-step Mini-Planner;
-* configurable, deny-by-default local task admission;
-* action-level safety decisions, one-shot confirmations, and side-effect
-  duplicate prevention;
-* incremental synchronization contracts that can be connected to a future
-  cloud service.
-
-The MAI-UI/UI-TARS executor adapters emit at most one atomic GUI action per
-round. The Observer must settle that action before the orchestrator can issue
-another one. Legacy and adaptive modes both use the observer transport and
-structured transition judgment implemented by `agent/eco.py`; the adaptive
-layer does not maintain a second observer client or separate model settings.
-
-In adaptive mode, the cloud planner returns the complete ordered plan from the
-current UI to the end of the user goal (`FULL_REMAINING_TASK`). The device
-durably caches that full cloud plan in `TaskState`/SQLite before execution.
-Only after control is committed to `LOCAL` does the Qwen3-4B Mini-Planner use
-one-step rolling planning; creating a local step does not erase the cached
-cloud-plan snapshot.
-
-Configuration is in `config.yaml`. Local task rules are intentionally kept in
-`config/task_whitelist.yaml`; see `docs/TASK_WHITELIST.md`. The cloud transport
-contract is documented in `docs/CLOUD_SYNC_INTERFACE.md`.
-
-Run the complete test suite with:
-
-```bash
+```powershell
+# 运行单元测试
 python -m unittest discover -s tests -v
+
+# 用仓库自带的任务清单试跑
+python run_adaptive_experiments.py --task-id open_settings --method full --cloud-profile qwen3_14b --seeds 0
+
+# 完成 AndroidWorld 环境配置后，用官方判定器评测单个任务
+python run_android_world.py --task SystemWifiTurnOff --method full --cloud-profile qwen3_14b --seed 0
 ```
 
-Run the adaptive device loop (the default runtime) with MAI-UI:
+两个实验入口均可通过 `--method` 选择 `cloud_only`（仅云端）、`edge_only`（仅设备端）、`naive_failover`（直接切换基线）和 `full`（完整自适应方案）。实验脚本支持注入云端不可用和界面扰动。AndroidWorld 的结果文件默认生成在 `experiments/android_world/`，以官方判定器返回的 `score` 为准。
 
-```bash
-python run.py --agent eco_mai-ui --runtime adaptive --task-type GENERIC
+### 评测设计
+
+正式对照计划在 AndroidWorld 中运行。每组策略使用相同的任务参数、初始状态和网络故障时间表，固定各角色的模型版本、提示词和推理参数。每次运行前重置环境，使用独立运行 ID 记录状态变化、动作账本和控制权切换时间。任务完成由 AndroidWorld 官方判定器确认，自定义先导任务使用设备界面校验。
+
+任务计划覆盖设置修改、信息查询、应用内导航和多步操作。为减少执行器能力对结果的干扰，优先选择在正常网络下能够稳定完成的任务。故障场景计划覆盖延迟升高、请求超时、断网和恢复，并在规划、执行或结果验证阶段触发，比较故障发生时机对任务连续性的影响。
+
+在已有四种策略的先导实验基础上，研究设计还提出了仅缓存续作基线。后续计划分别移除缓存计划检查、本地 Mini-Planner 接管和重连状态协调，衡量各模块对任务继续执行率、恢复耗时及重复操作的影响。
+
+| 维度 | 计划记录的指标 |
+| --- | --- |
+| 完成与恢复 | 任务成功率、安全完成率、实际发生中断的任务中恢复并完成的比例 |
+| 时延与开销 | 任务总耗时、断网检测时间、接管时间、状态同步时间、重规划次数、云端调用次数 |
+| 一致性与安全 | 过期计划执行次数、同步后状态分歧、重复副作用、离线高风险操作、`SAFE_WAIT` 触发次数与原因 |
+
+安全完成要求任务达到目标，同时避免重复副作用、未经授权的高风险操作和状态不一致。具体状态与指标口径见[系统建模](docs/SYSTEM_MODELING.md#12-多目标优化模型)。
+
+## 实验结果
+
+### AndroidWorld 冒烟测试
+
+以下两批试跑均使用 `full`、MAI-UI 执行器和 `deepseek` 规划配置，种子为 `0`，每项任务运行一次，未注入故障。耗时来自运行器记录的总耗时，包含环境初始化与清理。
+
+| 批次 | 任务 | 官方得分 | 记录动作数 | 耗时（秒） |
+| --- | --- | ---: | ---: | ---: |
+| 基础任务 | 打开应用（`OpenAppTaskEval`） | 1.0 | 2 | 178.8 |
+| 基础任务 | 关闭 Wi-Fi（`SystemWifiTurnOff`） | 1.0 | 3 | 158.1 |
+| 基础任务 | 开启蓝牙（`SystemBluetoothTurnOn`） | 1.0 | 2 | 104.2 |
+| 扩展任务 | 新建联系人（`ContactsAddContact`） | 1.0 | 25 | 1000.8 |
+| 扩展任务 | 发送短信（`SimpleSmsSend`） | 0.0 | 5 | 451.7 |
+
+### 云端故障与界面扰动先导实验
+
+在 `recovery_battery_saver` 任务上，智能体需要在设置中搜索并打开电池节能页面。下表汇总了开发阶段的 27 次试跑，使用种子 `0`，每次最多 30 个动作。单元格表示成功次数 / 运行次数，完成判定依据设备界面校验。
+
+| 试跑条件 | `cloud_only` | `edge_only` | `naive_failover` | `full` |
+| --- | ---: | ---: | ---: | ---: |
+| 无扰动 | 1 / 1 | 1 / 2 | 1 / 1 | 1 / 2 |
+| 仅注入云端故障 | 1 / 1 | 1 / 3 | 1 / 1 | 1 / 1 |
+| 仅注入界面扰动 | 1 / 2 | 0 / 1 | 2 / 2 | 1 / 1 |
+| 同时注入云端故障与界面扰动 | 0 / 2 | 0 / 3 | 2 / 2 | 2 / 2 |
+
+云端故障从第 1 轮起阻断云端规划 4 轮。界面扰动在第 3 轮将设备送回桌面，并将缓存计划标记为失效。组合条件下，`full` 的一次成功运行记录了本地接管、增量同步确认、控制权回到云端，以及最终通过设备界面校验。各条件的重复次数不同，四种策略的正式比较仍需在固定版本和多种子设置下完成。
+
+使用相同参数试跑组合条件。将 `--method full` 换为其他策略即可运行对应基线。
+
+```powershell
+python run_adaptive_experiments.py --task-id recovery_battery_saver --method full `
+  --cloud-profile deepseek --seeds 0 --fault-at-action 1 --fault-duration-actions 4 `
+  --ui-perturb-at-action 3 --ui-perturbation home --invalidate-plan-on-perturbation
 ```
 
-For local failover, replace `GENERIC` with a task type defined in
-`config/task_whitelist.yaml` and pass its required parameters, for example:
+### 正式评测预检
 
-```bash
-python run.py --agent eco_mai-ui --runtime adaptive --task-type OPEN_SPECIFIC_APP --task-param app_name=Settings
-```
+在种子 `0` 下，12 项任务中有 9 项通过环境预检。`RetroCreatePlaylist`、`VlcCreateTwoPlaylists` 和 `RecipeAddSingleRecipe` 在初始化时失败。预检只验证环境和任务初始化，智能体与模型尚未参与这一批评测。
 
-The original execution loop is still available with `--runtime legacy`.
+## 仓库内容
 
-## 📜 Citation
+| 路径 | 用途 |
+| --- | --- |
+| [adaptive/](adaptive/) | 状态机、规划、执行协调、持久化和同步 |
+| [config/task_whitelist.yaml](config/task_whitelist.yaml) | 可由本地规划器接管的任务规则 |
+| [experiments/pilot_tasks.json](experiments/pilot_tasks.json) | 试跑用的四个示例任务 |
+| [tests/](tests/) | 单元测试 |
 
-```
-@inproceedings{yi2026ecoagent,
-  title={EcoAgent: An Efficient Device-Cloud Collaborative Multi-Agent Framework for Mobile Automation},
-  author={Yi, Biao and Hu, Xueyu and Chen, Yurun and Zhang, Shengyu and Yang, Hongxia and Wu, Fan},
-  booktitle={Proceedings of the AAAI Conference on Artificial Intelligence},
-  volume={40},
-  number={35},
-  pages={29838--29846},
-  year={2026}
-}
-@misc{yi2025ecoagentefficientedgecloudcollaborative,
-      title={EcoAgent: An Efficient Edge-Cloud Collaborative Multi-Agent Framework for Mobile Automation}, 
-      author={Biao Yi and Xavier Hu and Yurun Chen and Shengyu Zhang and Hongxia Yang and Fan Wu and Fei Wu},
-      year={2025},
-      eprint={2505.05440},
-      archivePrefix={arXiv},
-      primaryClass={cs.AI},
-      url={https://arxiv.org/abs/2505.05440}, 
-}
-```
+代码、无密钥配置、示例任务和文档随仓库发布。真实凭据、设备截图、运行数据库、实验原始记录和未公开的研究材料保存在本地。
 
-## 📨 Contact
+详细说明见 [系统建模](docs/SYSTEM_MODELING.md)、[任务白名单](docs/TASK_WHITELIST.md)、[同步接口](docs/CLOUD_SYNC_INTERFACE.md)和 [AndroidWorld 环境配置](docs/ANDROID_WORLD.md)。
 
-Feel free to contact us: biaoyi18@gmail.com
+## 上游来源
+
+本项目基于 [EcoAgent](https://github.com/Yi-Biao/EcoAgent) 开发。上游代码的版权和许可见[第三方声明](docs/THIRD_PARTY_NOTICES.md)。

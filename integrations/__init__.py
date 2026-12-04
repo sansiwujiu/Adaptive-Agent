@@ -1,2 +1,2 @@
-"""Integrations between EcoAgent and external evaluation environments."""
+"""Integrations between Adaptive-Agent and evaluation environments."""
 

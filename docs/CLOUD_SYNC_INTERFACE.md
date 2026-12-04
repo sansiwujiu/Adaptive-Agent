@@ -35,7 +35,7 @@ durable server with:
 python -m adaptive.sync_server --host 127.0.0.1 --port 8804 --database data/cloud_sync.sqlite3
 ```
 
-Set `ECOAGENT_SYNC_API_KEY` in both server and client environments to require
+Set `ADAPTIVE_AGENT_SYNC_API_KEY` in both server and client environments to require
 Bearer authentication. The server stores accepted task versions, snapshots,
 and idempotent event ids in SQLite. `InMemorySyncClient` remains available only
 when `adaptive.sync.transport: memory` is explicitly selected for unit tests.

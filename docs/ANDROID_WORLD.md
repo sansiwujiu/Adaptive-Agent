@@ -1,4 +1,4 @@
-# 在 EcoAgent 中运行 AndroidWorld
+# 在 Adaptive-Agent 中运行 AndroidWorld
 
 AndroidWorld 是交互式评测环境，不是静态图片—动作数据表。每次实验会生成一组任务参数、初始化模拟器状态，让智能体操作真实 Android UI，最后由任务自己的 `is_successful()` 读取系统状态并给分。
 
@@ -14,7 +14,7 @@ git clone https://github.com/google-research/android_world.git ..\android_world
 pip install -e ..\android_world
 ```
 
-然后安装 EcoAgent 本身需要的依赖，并确保 `adb --version` 能正常执行。
+然后安装 Adaptive-Agent 本身需要的依赖，并确保 `adb --version` 能正常执行。
 
 ## 2. 创建并启动模拟器
 
@@ -37,7 +37,7 @@ pip install -e ..\android_world
 adb devices
 ```
 
-## 3. 启动 EcoAgent 模型服务
+## 3. 启动 Adaptive-Agent 模型服务
 
 按项目 README 启动云端 Planner、设备端 Executor 和 Observer，并在 `config.yaml` 中配置它们。至少需要配置 Planner 使用的 API Key，例如：
 
@@ -51,10 +51,10 @@ $env:OPENAI_API_KEY = "..."
 
 ```powershell
 # GPT-4o（需要 OPENAI_API_KEY）
-python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --cloud-profile gpt4o
+python run_android_world.py --task ContactsAddContact --agent mai-ui --cloud-profile gpt4o
 
 # 本地 Qwen3-14B-AWQ（默认地址为 127.0.0.1:8803）
-python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --cloud-profile qwen3_14b
+python run_android_world.py --task ContactsAddContact --agent mai-ui --cloud-profile qwen3_14b
 ```
 
 若本地服务的模型 ID 或端口不同，请修改 `config.yaml` 中的
@@ -67,7 +67,7 @@ python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --cloud
 ```powershell
 python run_android_world.py `
   --task ContactsAddContact `
-  --agent eco_mai-ui `
+  --agent mai-ui `
   --seed 0 `
   --perform-emulator-setup
 ```
@@ -75,7 +75,7 @@ python run_android_world.py `
 `--perform-emulator-setup` 只在该 AVD 第一次配置时使用。之后运行：
 
 ```powershell
-python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --seed 0
+python run_android_world.py --task ContactsAddContact --agent mai-ui --seed 0
 ```
 
 查看所有可用任务：
@@ -84,7 +84,7 @@ python run_android_world.py --task ContactsAddContact --agent eco_mai-ui --seed 
 python run_android_world.py --list-tasks
 ```
 
-结果保存在 `experiments/android_world/`。其中 `score` 是 AndroidWorld 官方任务判定器给出的分数；不要用 EcoAgent 自己的“完成”输出代替该分数。
+结果保存在 `experiments/android_world/`。其中 `score` 是 AndroidWorld 官方任务判定器给出的分数；不要用 Adaptive-Agent 自己的“完成”输出代替该分数。
 
 ## 5. 建议的实验顺序
 
@@ -93,7 +93,7 @@ python run_android_world.py --list-tasks
 3. 再扩大到任务子集，并固定模型版本、提示词版本、模拟器 API 和随机种子。
 4. 最后运行完整任务集，统计平均成功率、每任务成功率、耗时、LLM 调用次数和 token 数。
 
-适配器位于 `integrations/android_world.py`。它符合 AndroidWorld 的 `EnvironmentInteractingAgent.step(goal)` 返回约定，同时保留 EcoAgent 原有的规划、观察和 ADB 执行逻辑。`run_android_world.py` 负责官方任务初始化、逐步判分、`tear_down()` 清理和结果记录。
+适配器位于 `integrations/android_world.py`。它符合 AndroidWorld 的 `EnvironmentInteractingAgent.step(goal)` 返回约定，同时保留 Adaptive-Agent 原有的规划、观察和 ADB 执行逻辑。`run_android_world.py` 负责官方任务初始化、逐步判分、`tear_down()` 清理和结果记录。
 
 ## 常见问题
 

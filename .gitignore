@@ -16,6 +16,10 @@ env/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Editors and operating-system metadata
 .vscode/
@@ -23,14 +27,12 @@ env/
 .DS_Store
 Thumbs.db
 
-# Runtime artifacts; source directories remain tracked explicitly.
-data/screens/
-data/*.sqlite3
-data/*.sqlite3-*
-screen.png
+# Device state, screenshots, and local research materials
+/data/
+/screen.png
 *.log
 
-# Generated experiment outputs
-experiments/results*/
-tests/
-experiments/
+# Keep the synthetic task manifest used by the pilot runner.
+/experiments/*
+!/experiments/pilot_tasks.json
+/experiments.zip

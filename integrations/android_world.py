@@ -1,7 +1,7 @@
-"""AndroidWorld adapter for the existing EcoAgent implementation.
+"""AndroidWorld adapter for Adaptive-Agent.
 
 The AndroidWorld dependency is optional.  Keeping the import fallback here lets
-the rest of EcoAgent (and unit tests) import this module before AndroidWorld is
+the rest of Adaptive-Agent (and unit tests) import this module before AndroidWorld is
 installed, while using the official base classes whenever it is available.
 """
 
@@ -39,12 +39,11 @@ except ImportError:
             self.env.reset(go_home=go_home)
 
 
-class EcoAgentAndroidWorldAdapter(AndroidWorldAgentBase):
-    """Expose an :class:`agent.eco.ECO` instance as an AndroidWorld agent.
+class AndroidWorldAdapter(AndroidWorldAgentBase):
+    """Expose a :class:`agent.device.DeviceAgent` as an AndroidWorld agent.
 
-    EcoAgent already talks to the emulator through ADB, so this adapter does not
-    execute a second environment action.  AndroidWorld owns task setup and
-    scoring; EcoAgent owns planning, observation, and GUI execution.
+    The device agent handles planning, observation, and GUI execution through
+    ADB. AndroidWorld handles task setup and scoring.
     """
 
     def __init__(
@@ -57,7 +56,7 @@ class EcoAgentAndroidWorldAdapter(AndroidWorldAgentBase):
     ) -> None:
         super().__init__(
             env=env,
-            name=name or getattr(eco_agent, "name", "ecoagent"),
+            name=name or getattr(eco_agent, "name", "adaptive-agent"),
             transition_pause=transition_pause,
         )
         self.eco_agent = eco_agent
@@ -77,13 +76,13 @@ class EcoAgentAndroidWorldAdapter(AndroidWorldAgentBase):
                 delattr(self.eco_agent, attribute)
 
     def reset(self, go_home: bool = False) -> None:
-        """Reset both the AndroidWorld environment and EcoAgent episode state."""
+        """Reset both the AndroidWorld environment and the device episode state."""
 
         super().reset(go_home=go_home)
         self.reset_episode_state()
 
     def step(self, goal: str) -> AgentInteractionResult:
-        """Run one EcoAgent semantic step and return AndroidWorld's result type."""
+        """Run one semantic step and return the AndroidWorld result."""
 
         try:
             (
@@ -108,6 +107,7 @@ class EcoAgentAndroidWorldAdapter(AndroidWorldAgentBase):
                 data={
                     "step_number": self._step_number,
                     "error": f"{type(exc).__name__}: {exc}",
+                    "agent_completed": None,
                     "ecoagent_completed": None,
                 },
             )
@@ -118,6 +118,7 @@ class EcoAgentAndroidWorldAdapter(AndroidWorldAgentBase):
             done=completion is not False,
             data={
                 "step_number": current_step,
+                "agent_completed": completion,
                 "ecoagent_completed": completion,
                 "planned_steps": list(self._steps),
                 "expectations": list(self._expectations),
@@ -128,4 +129,7 @@ class EcoAgentAndroidWorldAdapter(AndroidWorldAgentBase):
                 "llm_calls": self._llm_calls,
             },
         )
+
+
+EcoAgentAndroidWorldAdapter = AndroidWorldAdapter
 

@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from contextlib import chdir
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -11,9 +12,12 @@ from adaptive.models import (
     PlanStep,
     RiskLevel,
     StepStatus,
+    TaskState,
 )
-from adaptive.runtime import AdaptiveRuntime, RuntimeConfig
+from adaptive.runtime import AdaptiveRuntime, DEFAULT_DATABASE_PATH, RuntimeConfig
 from adaptive.planners import MiniPlannerResult
+from adaptive.storage import SQLiteStateStore
+from config import load_config
 
 
 class _UnusedMiniPlanner:
@@ -61,6 +65,28 @@ tasks:
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_renamed_default_database_uses_existing_legacy_state_until_new_file_exists(self):
+        config = load_config()
+        config.get_adaptive_config()["whitelist_path"] = str(
+            Path(self.tmp.name, "whitelist.yaml").resolve()
+        )
+        with chdir(self.tmp.name):
+            with tempfile.TemporaryDirectory(dir=Path.cwd()) as fresh_directory:
+                with chdir(fresh_directory):
+                    fresh_runtime = AdaptiveRuntime.from_config_loader(config)
+                    self.assertEqual(fresh_runtime.store.path, Path(DEFAULT_DATABASE_PATH))
+
+            legacy_path = Path("data/ecoagent_state.sqlite3")
+            task = SQLiteStateStore(legacy_path).create_task(TaskState.new("Open Settings"))
+            runtime = AdaptiveRuntime.from_config_loader(config)
+            self.assertEqual(runtime.store.path, legacy_path)
+            self.assertEqual(runtime.store.load_task(task.task_id).user_goal, "Open Settings")
+            self.assertFalse(Path(DEFAULT_DATABASE_PATH).exists())
+
+            SQLiteStateStore(DEFAULT_DATABASE_PATH)
+            runtime = AdaptiveRuntime.from_config_loader(config)
+            self.assertEqual(runtime.store.path, Path(DEFAULT_DATABASE_PATH))
 
     def test_offline_start_enters_local_only_after_admission(self):
         task = self.runtime.initialize_task(

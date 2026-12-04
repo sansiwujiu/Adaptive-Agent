@@ -1,4 +1,4 @@
-"""Run EcoAgent on one reproducible AndroidWorld task instance."""
+"""Run Adaptive-Agent on one reproducible AndroidWorld task instance."""
 
 from __future__ import annotations
 
@@ -16,20 +16,12 @@ import time
 from typing import Any
 
 import infer
-from agent.eco import ECO
+from agent.device import DeviceAgent
+from agent.naming import DEFAULT_EXECUTOR, EXECUTOR_NAMES, normalize_executor_name
 from config import load_config
-from integrations.android_world import EcoAgentAndroidWorldAdapter
+from integrations.android_world import AndroidWorldAdapter
 from adaptive.cli import run_adaptive
 from adaptive.fault_injection import FaultSchedule, UiPerturbationSchedule
-
-
-AGENT_EXECUTORS = {
-    "eco_ui-tars": "ui-tars",
-    "eco_showui": "showui",
-    "eco_qwen3": "qwen3",
-    "eco_os-atlas": "os-atlas",
-    "eco_mai-ui": "mai-ui",
-}
 
 
 class _Tee:
@@ -89,25 +81,26 @@ def _resolve_adb_path(value: str | None) -> str:
     if not adb_path:
         raise RuntimeError("adb was not found. Pass --adb-path or add it to PATH.")
     resolved = str(Path(adb_path).expanduser().resolve())
-    # EcoAgent invokes `adb` by name; make a custom --adb-path visible to it too.
+    # Make a custom --adb-path visible to the device agent's subprocesses.
     os.environ["PATH"] = str(Path(resolved).parent) + os.pathsep + os.environ.get(
         "PATH", ""
     )
     return resolved
 
 
-def _make_eco_agent(
+def _make_device_agent(
     agent_name: str,
     config_path: str,
     cloud_profile: str | None = None,
-) -> ECO:
+) -> DeviceAgent:
     config = load_config(config_path)
     config.set_llm_profile(cloud_profile)
     model_name = config.get_llm_config().get("model_name", "gpt-4o")
-    return ECO(
+    executor = normalize_executor_name(agent_name)
+    return DeviceAgent(
         infer.Gpt4Wrapper(model_name, config_loader=config),
-        infer.SLMWrapper(AGENT_EXECUTORS[agent_name], config_loader=config),
-        name=agent_name,
+        infer.SLMWrapper(executor, config_loader=config),
+        name=executor,
         config_loader=config,
     )
 
@@ -212,9 +205,9 @@ def run_one(args: argparse.Namespace) -> dict[str, Any]:
         print(f"Goal: {task.goal}")
         print(f"Seed: {args.seed}; max_steps: {max_steps}")
         if args.runtime == "legacy":
-            adapter = EcoAgentAndroidWorldAdapter(
+            adapter = AndroidWorldAdapter(
                 env,
-                _make_eco_agent(args.agent, args.config, args.cloud_profile),
+                _make_device_agent(args.agent, args.config, args.cloud_profile),
                 transition_pause=args.transition_pause,
             )
             for _ in range(max_steps):
@@ -232,7 +225,7 @@ def run_one(args: argparse.Namespace) -> dict[str, Any]:
         else:
             config = load_config(args.config)
             config.set_llm_profile(args.cloud_profile)
-            eco_agent = _make_eco_agent(
+            device_agent = _make_device_agent(
                 args.agent, args.config, args.cloud_profile
             )
 
@@ -250,7 +243,7 @@ def run_one(args: argparse.Namespace) -> dict[str, Any]:
                 before_cloud_replan=args.fault_before_cloud_replan,
             )
             adaptive_completed = run_adaptive(
-                eco_agent,
+                device_agent,
                 config,
                 task.goal,
                 task_type="ANDROID_WORLD_TASK",
@@ -340,7 +333,10 @@ def run_one(args: argparse.Namespace) -> dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", default="ContactsAddContact")
-    parser.add_argument("--agent", choices=sorted(AGENT_EXECUTORS), default="eco_mai-ui")
+    parser.add_argument(
+        "--agent", type=normalize_executor_name, choices=EXECUTOR_NAMES,
+        default=DEFAULT_EXECUTOR,
+    )
     parser.add_argument(
         "--runtime", choices=("adaptive", "legacy"), default="adaptive"
     )

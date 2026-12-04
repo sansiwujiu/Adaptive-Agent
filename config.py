@@ -1,4 +1,4 @@
-"""Configuration loader for EcoAgent.
+"""Configuration loader for Adaptive-Agent.
 
 This module provides utilities to load and manage configuration from config.yaml file.
 """
@@ -41,7 +41,8 @@ class ConfigLoader:
 
         Both the legacy flat ``llm`` mapping and the profile-based format are
         supported. Selection precedence is: explicit argument/process override,
-        ``ECOAGENT_CLOUD_PROFILE``, then ``llm.active_profile``.
+        ``ADAPTIVE_AGENT_CLOUD_PROFILE``, its legacy equivalent, then
+        ``llm.active_profile``.
         """
         llm_config = self.config.get('llm', {})
         profiles = llm_config.get('profiles')
@@ -51,6 +52,7 @@ class ConfigLoader:
         selected = (
             profile_name
             or self._llm_profile_override
+            or os.environ.get('ADAPTIVE_AGENT_CLOUD_PROFILE')
             or os.environ.get('ECOAGENT_CLOUD_PROFILE')
             or llm_config.get('active_profile')
         )

@@ -1,16 +1,20 @@
-"""Small durable HTTP server implementing EcoAgent's synchronization ACK contract."""
+"""Durable HTTP server for Adaptive-Agent state synchronization."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sqlite3
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 from typing import Any
+
+if __package__:
+    from .sync_auth import SYNC_API_KEY_ENV, get_sync_api_key
+else:
+    from sync_auth import SYNC_API_KEY_ENV, get_sync_api_key
 
 
 class SyncRepository:
@@ -158,14 +162,14 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8804)
     parser.add_argument("--database", default="data/cloud_sync.sqlite3")
-    parser.add_argument("--api-key-env", default="ECOAGENT_SYNC_API_KEY")
+    parser.add_argument("--api-key-env", default=SYNC_API_KEY_ENV)
     args = parser.parse_args()
-    api_key = os.environ.get(args.api_key_env)
+    api_key = get_sync_api_key(args.api_key_env)
     server = ThreadingHTTPServer(
         (args.host, args.port),
         make_handler(SyncRepository(args.database), api_key),
     )
-    print(f"EcoAgent sync server listening on http://{args.host}:{args.port}/v1/sync")
+    print(f"Adaptive-Agent sync server listening on http://{args.host}:{args.port}/v1/sync")
     server.serve_forever()
     return 0
 

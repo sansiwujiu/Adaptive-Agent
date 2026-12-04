@@ -1,4 +1,4 @@
-"""Connectivity-adaptive orchestration for EcoAgent."""
+"""Connectivity-adaptive orchestration for Adaptive-Agent."""
 
 from .models import (
     ActionRecord,

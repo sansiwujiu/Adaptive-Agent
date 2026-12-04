@@ -37,6 +37,14 @@ class CloudProfileSelectionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "deepseek"):
             self.config.get_llm_config()
 
+    def test_cloud_profile_prefers_new_environment_name_with_legacy_fallback(self):
+        with patch.dict(os.environ, {"ECOAGENT_CLOUD_PROFILE": "deepseek"}, clear=True):
+            self.assertEqual(self.config.get_llm_config()["profile_name"], "deepseek")
+            os.environ["ADAPTIVE_AGENT_CLOUD_PROFILE"] = "qwen3_14b"
+            self.assertEqual(self.config.get_llm_config()["profile_name"], "qwen3_14b")
+            self.config.set_llm_profile("gpt4o")
+            self.assertEqual(self.config.get_llm_config()["profile_name"], "gpt4o")
+
 
 if __name__ == "__main__":
     unittest.main()

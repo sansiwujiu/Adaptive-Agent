@@ -1,8 +1,8 @@
-# EcoAgent Configuration File
+# Adaptive-Agent configuration
 
 # ============== LLM (Large Language Model) Configuration ==============
 llm:
-  # Change this value, use --cloud-profile, or set ECOAGENT_CLOUD_PROFILE.
+  # Change this value, use --cloud-profile, or set ADAPTIVE_AGENT_CLOUD_PROFILE.
   active_profile: "gpt4o"
   profiles:
     gpt4o:
@@ -88,7 +88,7 @@ mini_planner:
 # ============== Connectivity-Adaptive Runtime ==============
 adaptive:
   enabled: true
-  database_path: "data/ecoagent_state.sqlite3"
+  database_path: "data/adaptive_agent_state.sqlite3"
   whitelist_path: "config/task_whitelist.yaml"
   cloud_wait_budget_seconds: 60
   sync_retry_limit: 3
@@ -100,7 +100,7 @@ adaptive:
   sync:
     transport: "http"
     api_url: "http://127.0.0.1:8804/v1/sync"
-    api_key_env_var: "ECOAGENT_SYNC_API_KEY"
+    api_key_env_var: "ADAPTIVE_AGENT_SYNC_API_KEY"
     timeout_seconds: 15
     max_retries: 3
   connectivity:

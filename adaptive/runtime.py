@@ -1,9 +1,10 @@
-"""High-level composition helpers for the adaptive EcoAgent runtime."""
+"""Compose the Adaptive-Agent runtime."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Optional
 
 from .models import CloudPlan, Controller, NetworkState, OrchestratorState, StepStatus, TaskState, TaskStatus
@@ -12,6 +13,10 @@ from .orchestrator import AdaptiveOrchestrator
 from .planners import CloudPlanValidator, MiniPlannerClient
 from .storage import SQLiteStateStore
 from .whitelist import TaskWhitelist
+
+
+DEFAULT_DATABASE_PATH = "data/adaptive_agent_state.sqlite3"
+_LEGACY_DATABASE_PATH = "data/ecoagent_state.sqlite3"
 
 
 @dataclass
@@ -40,9 +45,16 @@ class AdaptiveRuntime:
     def from_config_loader(cls, config_loader: Any) -> "AdaptiveRuntime":
         adaptive = config_loader.get_adaptive_config()
         mini = config_loader.get_mini_planner_config()
+        database_path = adaptive.get("database_path", DEFAULT_DATABASE_PATH)
+        if (
+            Path(database_path) == Path(DEFAULT_DATABASE_PATH)
+            and not Path(database_path).exists()
+            and Path(_LEGACY_DATABASE_PATH).is_file()
+        ):
+            database_path = _LEGACY_DATABASE_PATH
         return cls(
             RuntimeConfig(
-                database_path=adaptive.get("database_path", "data/ecoagent_state.sqlite3"),
+                database_path=database_path,
                 whitelist_path=adaptive.get("whitelist_path", "config/task_whitelist.yaml"),
                 local_retry_limit=int(adaptive.get("local_retry_limit", 2)),
                 no_progress_limit=int(adaptive.get("no_progress_limit", 2)),

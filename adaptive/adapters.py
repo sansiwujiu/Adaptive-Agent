@@ -1,4 +1,4 @@
-"""Adapters that reuse EcoAgent's local executor and observer services."""
+"""Adapters for Adaptive-Agent's executor and observer services."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
+from agent.naming import normalize_executor_name
 from utils import mai_ui_utils, ui_tars_utils
 
 from .execution import ExecutionRecord
@@ -265,12 +266,12 @@ def _semantic_action_type(step: PlanStep, raw_type: str) -> str:
     return raw_type.upper()
 
 
-class EcoExecutorAdapter:
+class DeviceExecutorAdapter:
     """Produces and executes one atomic action even if a model emits several."""
 
     def __init__(self, eco_agent: Any):
         self.eco_agent = eco_agent
-        self.executor_name = eco_agent.name
+        self.executor_name = normalize_executor_name(eco_agent.name)
         self._raw_outputs: dict[str, str] = {}
 
     def propose(self, step: PlanStep, image_data_url: str, task: TaskState) -> ActionCandidate:
@@ -293,7 +294,7 @@ class EcoExecutorAdapter:
                 "Do not repeat an identical ineffective action."
             )
         output = self.eco_agent._infer_next_action(image_data_url, instruction)
-        if self.executor_name == "eco_mai-ui":
+        if self.executor_name == "mai-ui":
             parameters = mai_ui_utils.extract_tool_call(output)
             raw_type = str(parameters.get("action", "UNKNOWN"))
             # ``adb shell input text`` appends to the focused field. A TYPE
@@ -321,7 +322,7 @@ class EcoExecutorAdapter:
                 )
                 if direction:
                     parameters["direction"] = direction.group(1).lower()
-        elif self.executor_name == "eco_ui-tars":
+        elif self.executor_name == "ui-tars":
             actions = ui_tars_utils._split_actions(ui_tars_utils.extract_action_block(output))
             if not actions:
                 raise ValueError("Executor returned no action")
@@ -329,7 +330,7 @@ class EcoExecutorAdapter:
             raw_type = actions[0].split("(", 1)[0]
         else:
             raise NotImplementedError(
-                "Adaptive single-action execution currently supports eco_mai-ui and eco_ui-tars"
+                "Adaptive single-action execution currently supports mai-ui and ui-tars"
             )
         action_id = str(uuid4())
         self._raw_outputs[action_id] = output
@@ -354,7 +355,7 @@ class EcoExecutorAdapter:
         return_code = -1
         command: Optional[str] = None
         try:
-            if self.executor_name == "eco_mai-ui":
+            if self.executor_name == "mai-ui":
                 argv = mai_ui_utils.parse_action_to_adb_argv(candidate.parameters)
                 command = mai_ui_utils.parse_action_to_adb(candidate.parameters)
             else:
@@ -419,8 +420,8 @@ class EcoExecutorAdapter:
         )
 
 
-class EcoObserverAdapter:
-    """Adds adaptive schemas while reusing EcoAgent's only observer transport."""
+class DeviceObserverAdapter:
+    """Add adaptive schemas to the shared observer transport."""
 
     def __init__(self, eco_agent: Any):
         self.eco_agent = eco_agent
@@ -511,3 +512,7 @@ class EcoObserverAdapter:
             confidence=confidence,
             uncertainty_reason=uncertainty_reason,
         )
+
+
+EcoExecutorAdapter = DeviceExecutorAdapter
+EcoObserverAdapter = DeviceObserverAdapter

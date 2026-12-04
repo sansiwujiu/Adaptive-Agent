@@ -1,11 +1,14 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from adaptive.models import CloudPlan, Controller, OrchestratorState, PlanStep, RiskLevel, TaskState
 from adaptive.orchestrator import AdaptiveOrchestrator
 from adaptive.storage import SQLiteStateStore
 from adaptive.sync import ContextPackager, HttpCloudSyncClient, InMemorySyncClient
+from adaptive.sync_auth import get_sync_api_key
 from adaptive.sync_server import SyncRepository
 from adaptive.whitelist import TaskWhitelist
 
@@ -29,6 +32,15 @@ class AdaptiveSyncTest(unittest.TestCase):
         _, package = ContextPackager(self.store).build(self.task)
         self.assertEqual(package.event_range, (1, 1))
         self.assertEqual(len(package.events), 1)
+
+    def test_sync_key_prefers_new_name_and_accepts_legacy_and_custom_names(self):
+        with patch.dict(os.environ, {"ECOAGENT_SYNC_API_KEY": "old-key"}, clear=True):
+            self.assertEqual(get_sync_api_key(), "old-key")
+            os.environ["ADAPTIVE_AGENT_SYNC_API_KEY"] = "new-key"
+            self.assertEqual(get_sync_api_key("ECOAGENT_SYNC_API_KEY"), "new-key")
+            os.environ["CUSTOM_SYNC_KEY"] = "custom-key"
+            self.assertEqual(get_sync_api_key("CUSTOM_SYNC_KEY"), "custom-key")
+            self.assertIsNone(get_sync_api_key(None))
 
     def test_sensitive_key_variables_are_redacted(self):
         self.task.key_variables = {"app_name": "Mail", "password": "do-not-upload"}

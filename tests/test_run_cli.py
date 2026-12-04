@@ -4,6 +4,7 @@ from unittest.mock import patch
 from adaptive.cli import _resolve_escalation_for_method
 from run import parse_task_parameters
 from run_adaptive_experiments import build_parser
+from run_android_world import build_parser as build_android_world_parser
 
 
 class TaskParameterParsingTest(unittest.TestCase):
@@ -31,6 +32,14 @@ class TaskParameterParsingTest(unittest.TestCase):
 
     def test_experiment_method_defaults_to_full(self):
         self.assertEqual(build_parser().parse_args([]).method, "full")
+
+    def test_experiment_runners_accept_both_executor_names(self):
+        for parser_factory in (build_parser, build_android_world_parser):
+            parser = parser_factory()
+            self.assertEqual(parser.parse_args([]).agent, "mai-ui")
+            for name in ("ui-tars", "eco_ui-tars"):
+                with self.subTest(parser=parser_factory.__module__, name=name):
+                    self.assertEqual(parser.parse_args(["--agent", name]).agent, "ui-tars")
 
     def test_experiment_method_accepts_controlled_baselines(self):
         for method in ("cloud_only", "edge_only", "naive_failover", "full"):

@@ -1,4 +1,4 @@
-"""Runnable adaptive main loop for the existing EcoAgent device stack."""
+"""Adaptive-Agent's device execution loop."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from uuid import uuid4
 
 import requests
 
-from agent.eco import ECO, capture_and_encode
+from agent.device import DeviceAgent, capture_and_encode
 from config import ConfigLoader
 
-from .adapters import EcoExecutorAdapter, EcoObserverAdapter
+from .adapters import DeviceExecutorAdapter, DeviceObserverAdapter
 from .connectivity import ConnectivityConfig, ConnectivityMonitor
 from .execution import ActionCoordinator, EscalationDetector, repeated_action_block_reason
 from .fault_injection import FaultSchedule, UiPerturbationSchedule
@@ -38,6 +38,7 @@ from .planners import CloudPlannerClient, PlanningFailure
 from .runtime import AdaptiveRuntime
 from .safety import SafetyManager
 from .sync import HttpCloudSyncClient, InMemorySyncClient
+from .sync_auth import get_sync_api_key
 from .goal_facts import (
     confirmed_facts,
     mark_all_officially_achieved,
@@ -89,7 +90,7 @@ def _ui_hierarchy_matches(xml_text: str, criteria: dict[str, Any]) -> tuple[bool
 def _device_completion_evidence(criteria: dict[str, Any]) -> tuple[bool, list[str]]:
     serial = os.environ.get("ANDROID_SERIAL")
     prefix = ["adb"] + (["-s", serial] if serial else [])
-    remote_path = f"/sdcard/ecoagent_completion_{uuid4().hex}.xml"
+    remote_path = f"/sdcard/adaptive_agent_completion_{uuid4().hex}.xml"
     dumped = subprocess.run(
         [*prefix, "shell", "uiautomator", "dump", remote_path],
         capture_output=True,
@@ -542,7 +543,7 @@ def _cloud_unavailable_for_method(
 
 
 def run_adaptive(
-    eco_agent: ECO,
+    eco_agent: DeviceAgent,
     config_loader: ConfigLoader,
     goal: str,
     *,
@@ -578,8 +579,8 @@ def run_adaptive(
         retry_limit=int(adaptive_config.get("local_retry_limit", 2)),
         no_progress_limit=int(adaptive_config.get("no_progress_limit", 2)),
     )
-    executor = EcoExecutorAdapter(eco_agent)
-    observer = EcoObserverAdapter(eco_agent)
+    executor = DeviceExecutorAdapter(eco_agent)
+    observer = DeviceObserverAdapter(eco_agent)
     cloud = CloudPlannerClient(
         llm_config["api_url"],
         llm_config["model_name"],
@@ -603,7 +604,7 @@ def run_adaptive(
         sync_key_env = sync_config.get("api_key_env_var")
         sync_client = HttpCloudSyncClient(
             sync_config.get("api_url", "http://127.0.0.1:8804/v1/sync"),
-            api_key=os.environ.get(sync_key_env) if sync_key_env else None,
+            api_key=get_sync_api_key(sync_key_env),
             timeout_seconds=float(sync_config.get("timeout_seconds", 15)),
             max_retries=int(sync_config.get("max_retries", 3)),
         )

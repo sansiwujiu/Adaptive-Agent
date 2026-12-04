@@ -2,13 +2,14 @@
 import subprocess#执行系统命令
 import sys#退出程序
 import os#设置环境变量
-import agent.eco as eco#引入Ecoagent类
 import infer#包含Gpt4Wrapper和SLMWrapper类
 import time#计算时间
 import argparse#解析参数
 import json
 import random
 from config import load_config#加载配置文件
+from agent.device import DeviceAgent
+from agent.naming import DEFAULT_EXECUTOR, EXECUTOR_NAMES, normalize_executor_name
 
 """防止死循环，设置最大步骤数（所以说就算reflection也会失败）"""
 MAX_STEPS = 30
@@ -82,8 +83,11 @@ def send_home(selected_device):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--agent', type=str, default='eco_mai-ui', help='Agent to use')
+    parser = argparse.ArgumentParser(description='Run Adaptive-Agent on an Android device.')
+    parser.add_argument(
+        '--agent', type=normalize_executor_name, choices=EXECUTOR_NAMES,
+        default=DEFAULT_EXECUTOR, help='Device executor to use',
+    )
     parser.add_argument(
         '--cloud-profile',
         metavar='PROFILE',
@@ -96,7 +100,7 @@ if __name__ == "__main__":
         '--runtime',
         choices=('adaptive', 'legacy'),
         default='adaptive',
-        help='Use the connectivity-adaptive state machine or the original EcoAgent loop',
+        help='Use the connectivity-adaptive state machine or the legacy loop',
     )
     parser.add_argument(
         '--method',
@@ -184,20 +188,12 @@ if __name__ == "__main__":
     config.set_llm_profile(args.cloud_profile)
     model_name = config.get_llm_config().get('model_name', 'gpt-4o')
 
-    # Initialize agent
-    # 设备端执行器
-    if args.agent == 'eco_ui-tars':
-        agent = eco.ECO(infer.Gpt4Wrapper(model_name, config_loader=config), infer.SLMWrapper('ui-tars'), name='eco_ui-tars', config_loader=config)
-    elif args.agent == 'eco_showui':
-        agent = eco.ECO(infer.Gpt4Wrapper(model_name, config_loader=config), infer.SLMWrapper('showui'), name='eco_showui', config_loader=config)
-    elif args.agent == 'eco_qwen3':
-        agent = eco.ECO(infer.Gpt4Wrapper(model_name, config_loader=config), infer.SLMWrapper('qwen3'), name='eco_qwen3', config_loader=config)
-    elif args.agent == 'eco_os-atlas':
-        agent = eco.ECO(infer.Gpt4Wrapper(model_name, config_loader=config), infer.SLMWrapper('os-atlas'), name='eco_os-atlas', config_loader=config)
-    elif args.agent == 'eco_mai-ui':
-        agent = eco.ECO(infer.Gpt4Wrapper(model_name, config_loader=config), infer.SLMWrapper('mai-ui'), name='eco_mai-ui', config_loader=config)
-    else:
-        raise ValueError(f"Unsupported agent:{args.agent}")
+    agent = DeviceAgent(
+        infer.Gpt4Wrapper(model_name, config_loader=config),
+        infer.SLMWrapper(args.agent),
+        name=args.agent,
+        config_loader=config,
+    )
 
     # Go back to home screen
     send_home(selected_device)

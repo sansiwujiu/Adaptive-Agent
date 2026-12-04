@@ -1,4 +1,4 @@
-"""Run a reproducible adaptive EcoAgent pilot from a JSON task manifest."""
+"""Run a reproducible Adaptive-Agent pilot from a JSON task manifest."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import sys
 import time
 from typing import Any
 
+from agent.naming import DEFAULT_EXECUTOR, EXECUTOR_NAMES, normalize_executor_name
 from config import load_config
 
 
@@ -138,7 +139,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run only the named manifest task; may be repeated",
     )
     parser.add_argument("--seeds", nargs="+", type=int, default=[0])
-    parser.add_argument("--agent", default="eco_mai-ui")
+    parser.add_argument(
+        "--agent", type=normalize_executor_name, choices=EXECUTOR_NAMES,
+        default=DEFAULT_EXECUTOR,
+    )
     parser.add_argument(
         "--method",
         choices=("cloud_only", "edge_only", "naive_failover", "full"),
