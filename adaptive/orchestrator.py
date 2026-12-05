@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import suppress
+from copy import deepcopy
 from dataclasses import dataclass
-from typing import Optional
+from typing import Awaitable, Callable, Optional, TypeVar
 
 from .models import (
     Controller,
@@ -20,6 +23,8 @@ from .sync import CloudSyncClient, ContextPackager, SyncAck
 from .whitelist import TaskWhitelist, WhitelistDecision
 from .planners import CloudPlanValidator
 from .models import CloudPlan
+
+_PlanResult = TypeVar("_PlanResult")
 
 
 @dataclass
@@ -142,30 +147,66 @@ class AdaptiveOrchestrator:
         task.controller_epoch += 1
         self._persist_control_transition(task, "SYNC_STARTED", {})
 
+    @staticmethod
+    async def await_cloud_plan(
+        request: Awaitable[_PlanResult],
+        *,
+        probe: Callable[[], Awaitable[None]],
+        interval: float,
+    ) -> _PlanResult:
+        """Observe the connection while planning; only the caller applies the plan."""
+        async def monitor_pending_request() -> None:
+            while True:
+                await asyncio.sleep(interval)
+                await probe()
+
+        monitor = asyncio.create_task(monitor_pending_request())
+        try:
+            return await request
+        finally:
+            monitor.cancel()
+            with suppress(asyncio.CancelledError):
+                await monitor
+
     def synchronize(
         self,
         task: TaskState,
         client: CloudSyncClient,
     ) -> tuple[str, SyncAck]:
+        return asyncio.run(self.synchronize_async(task, client))
+
+    async def synchronize_async(
+        self, task: TaskState, client: CloudSyncClient
+    ) -> tuple[str, SyncAck]:
         if task.orchestrator_state != OrchestratorState.SYNC:
             raise RuntimeError("Task must be in SYNC")
         if task.active_action_id:
             raise RuntimeError("In-flight action must be settled before synchronization")
-        batch_id, package = ContextPackager(self.store).build(task)
-        ack = client.synchronize(package)
-        expected_ids = {event["event_id"] for event in package.events}
-        accepted_ids = set(ack.accepted_event_ids)
-        if ack.accepted_state_version != package.current_state_version or not expected_ids.issubset(accepted_ids):
-            raise ValueError("Cloud ACK did not accept the complete incremental event range")
-        task.cloud_ack_state_version = ack.accepted_state_version
-        task.last_synced_state_version = ack.accepted_state_version
-        task.pending_event_ids = [x for x in task.pending_event_ids if x not in accepted_ids]
-        task.unsynced_action_ids = []
-        task.last_sync_at = utc_now()
-        task.sync_status = "ACKED"
-        self.store.acknowledge_sync_batch(batch_id)
-        self.store.transition(task, "SYNC_ACKNOWLEDGED", {"batch_id": batch_id})
-        return batch_id, ack
+        target_version = task.state_version
+        packager = ContextPackager(self.store)
+        while True:
+            batch_id, package = packager.build(task)
+            ack = await client.synchronize_async(package)
+            expected_ids = {event["event_id"] for event in package.events}
+            if (
+                ack.conflicts
+                or ack.accepted_state_version != package.current_state_version
+                or set(ack.accepted_event_ids) != expected_ids
+            ):
+                raise ValueError("Cloud ACK did not accept the complete incremental event range")
+            updated = deepcopy(task)
+            updated.cloud_ack_state_version = ack.accepted_state_version
+            updated.last_synced_state_version = ack.accepted_state_version
+            updated.pending_event_ids = [x for x in task.pending_event_ids if x not in expected_ids]
+            accepted_actions = set(package.action_ledger_delta)
+            updated.unsynced_action_ids = [x for x in task.unsynced_action_ids if x not in accepted_actions]
+            updated.last_sync_at = utc_now()
+            caught_up = ack.accepted_state_version >= target_version
+            updated.sync_status = "ACKED" if caught_up else "SYNCING"
+            self.store.acknowledge_sync_batch(batch_id, updated)
+            vars(task).update(vars(updated))
+            if caught_up:
+                return batch_id, ack
 
     def complete_cloud_sync(self, task: TaskState, *, candidate_plan_validated: bool) -> None:
         if task.sync_status != "ACKED":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -16,6 +17,8 @@ import requests
 
 from agent.device import DeviceAgent, capture_and_encode
 from config import ConfigLoader
+from rpc_runtime.async_client import AsyncRPCClient
+from rpc_runtime.protocol import RPCMethodError
 
 from .adapters import DeviceExecutorAdapter, DeviceObserverAdapter
 from .connectivity import ConnectivityConfig, ConnectivityMonitor
@@ -35,9 +38,11 @@ from .models import (
     TaskState,
 )
 from .planners import CloudPlannerClient, PlanningFailure
+from .orchestrator import AdaptiveOrchestrator
+from .rpc_planner import RPCCloudPlannerClient
 from .runtime import AdaptiveRuntime
 from .safety import SafetyManager
-from .sync import HttpCloudSyncClient, InMemorySyncClient
+from .sync import HttpCloudSyncClient, InMemorySyncClient, RPCCloudSyncClient
 from .sync_auth import get_sync_api_key
 from .goal_facts import (
     confirmed_facts,
@@ -126,10 +131,9 @@ def _normalize_completion_evidence(value: Any) -> str:
     return " ".join(without_punctuation.split())
 
 
-def _probe_cloud(
+async def _probe_cloud(
     monitor: ConnectivityMonitor,
-    llm_config: dict[str, Any],
-    api_key: Optional[str],
+    planner: CloudPlannerClient | RPCCloudPlannerClient,
     *,
     injected_failure: bool = False,
 ) -> None:
@@ -144,22 +148,28 @@ def _probe_cloud(
         )
         return
     try:
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        response = requests.get(
-            llm_config["api_url"],
-            headers=headers,
-            timeout=5,
-        )
-        # 404/405 still prove that the configured service host is reachable.
-        reachable = response.status_code < 500
+        if isinstance(planner, RPCCloudPlannerClient):
+            try:
+                await planner.probe()
+                error = None
+            except RPCMethodError as exc:
+                # Even a rejected RPC proves the peer responded.
+                error = exc.code
+            reachable = True
+        else:
+            headers = {"Authorization": f"Bearer {planner.api_key}"} if planner.api_key else {}
+            response = await asyncio.to_thread(requests.get, planner.api_url, headers=headers, timeout=5)
+            # 404/405 still prove that the configured service host is reachable.
+            reachable = response.status_code < 500
+            error = None if reachable else f"http_{response.status_code}"
         monitor.record_probe(
             probe_id,
             success=reachable,
             latency_ms=(time.monotonic() - started) * 1000,
-            error_type=None if reachable else f"http_{response.status_code}",
+            error_type=error,
             service_healthy=False,
         )
-    except requests.RequestException as exc:
+    except (OSError, asyncio.IncompleteReadError, RuntimeError, ValueError) as exc:
         monitor.record_probe(
             probe_id,
             success=False,
@@ -168,8 +178,8 @@ def _probe_cloud(
         )
 
 
-def _request_cloud_plan(
-    planner: CloudPlannerClient,
+async def _request_cloud_plan(
+    planner: CloudPlannerClient | RPCCloudPlannerClient,
     monitor: ConnectivityMonitor,
     task: TaskState,
     *,
@@ -187,35 +197,37 @@ def _request_cloud_plan(
         print("Cloud planning unavailable: injected planner outage")
         return None, None, False
     try:
-        request_id, plan = planner.request_plan(
-            task,
-            {
-                "latest_screenshot_ref": task.screenshot_ref,
-                "recent_descriptions": task.recent_descriptions[-3:],
-                "current_plan_id": task.plan_id,
-                "confirmed_facts": confirmed_facts(task),
-                "remaining_goal_keys": list(task.remaining_goal_keys),
-                "current_ui_semantics": task.ui_semantics,
-                "failed_step": (
-                    task.failure_history[-1].get("step", "")
-                    if task.failure_history else ""
-                ),
-                "recent_attempts": [
-                    {
-                        "action_type": item.action_type,
-                        "parameters": item.parameters,
-                        "before_ui_summary": item.before_ui_summary,
-                        "after_ui_summary": item.after_ui_summary,
-                        "step_progress": item.step_progress,
-                        "ui_changed": item.ui_changed,
-                        "evidence": item.evidence,
-                    }
-                    for item in task.current_step_attempts[-3:]
-                ],
-                "failure_reason": task.invalidation_reason or "",
-                "completed_semantic_steps": list(task.completed_semantic_steps),
-            },
-        )
+        context = {
+            "latest_screenshot_ref": task.screenshot_ref,
+            "recent_descriptions": task.recent_descriptions[-3:],
+            "current_plan_id": task.plan_id,
+            "confirmed_facts": confirmed_facts(task),
+            "remaining_goal_keys": list(task.remaining_goal_keys),
+            "current_ui_semantics": task.ui_semantics,
+            "failed_step": task.failure_history[-1].get("step", "") if task.failure_history else "",
+            "recent_attempts": [
+                {
+                    "action_type": item.action_type,
+                    "parameters": item.parameters,
+                    "before_ui_summary": item.before_ui_summary,
+                    "after_ui_summary": item.after_ui_summary,
+                    "step_progress": item.step_progress,
+                    "ui_changed": item.ui_changed,
+                    "evidence": item.evidence,
+                }
+                for item in task.current_step_attempts[-3:]
+            ],
+            "failure_reason": task.invalidation_reason or "",
+            "completed_semantic_steps": list(task.completed_semantic_steps),
+        }
+        if isinstance(planner, RPCCloudPlannerClient):
+            request_id, plan = await AdaptiveOrchestrator.await_cloud_plan(
+                planner.request_plan(task, context),
+                probe=lambda: _probe_cloud(monitor, planner),
+                interval=max(0.1, monitor.config.recovery_min_interval_seconds),
+            )
+        else:
+            request_id, plan = await asyncio.to_thread(planner.request_plan, task, context)
         monitor.record_plan_result(
             request_id,
             success=True,
@@ -234,6 +246,8 @@ def _request_cloud_plan(
         timed_out = kind == FailureKind.NETWORK_TIMEOUT
         service_error = kind in {
             FailureKind.CLOUD_SERVICE_ERROR,
+            FailureKind.CLOUD_OVERLOADED,
+            FailureKind.CLOUD_REQUEST_REJECTED,
             FailureKind.PLAN_RESPONSE_INVALID,
             FailureKind.PLAN_SCHEMA_INVALID,
         }
@@ -245,6 +259,7 @@ def _request_cloud_plan(
             connection_failed=connection_failed,
             service_error=service_error,
             rate_limited=rate_limited,
+            service_error_type=kind.value if service_error else None,
             latency_ms=(time.monotonic() - started) * 1000,
         )
         runtime_message = f"Cloud planning failed [{kind.value}]: {exc}"
@@ -252,7 +267,8 @@ def _request_cloud_plan(
         # Invalid output, schema errors, rate limits, server errors and a single
         # timeout all mean that the cloud plan is unavailable, not that the
         # network is offline.  Keep the cloud controller and retry/SAFE_WAIT.
-        cloud_reachable = not connection_failed
+        offline = monitor.snapshot().status == NetworkStatus.OFFLINE
+        cloud_reachable = not (connection_failed or (timed_out and offline))
         return None, None, cloud_reachable
 
 
@@ -301,8 +317,8 @@ def _apply_validation_evidence_to_task(
     task.recent_descriptions = task.recent_descriptions[-5:]
 
 
-def _request_and_install_cloud_plan(
-    planner: CloudPlannerClient,
+async def _request_and_install_cloud_plan(
+    planner: CloudPlannerClient | RPCCloudPlannerClient,
     monitor: ConnectivityMonitor,
     runtime: AdaptiveRuntime,
     task: TaskState,
@@ -315,7 +331,7 @@ def _request_and_install_cloud_plan(
 ) -> tuple[bool, bool]:
     """Retry semantically invalid cloud plans without changing controllers."""
     for attempt in range(1, max(1, validation_attempts) + 1):
-        request_id, plan, available = _request_cloud_plan(
+        request_id, plan, available = await _request_cloud_plan(
             planner, monitor, task, injected_failure=injected_failure
         )
         if not request_id or not plan:
@@ -328,19 +344,22 @@ def _request_and_install_cloud_plan(
                 },
             )
             return False, available
-        if _install_cloud_plan(
-            runtime,
-            task,
-            request_id,
-            plan,
-            observer,
-            image,
-            require_newer_version=require_newer_version,
-        ):
-            planner.requests.complete(request_id)
+        try:
+            installed = _install_cloud_plan(
+                runtime,
+                task,
+                request_id,
+                plan,
+                observer,
+                image,
+                require_newer_version=require_newer_version,
+            )
+        finally:
+            if isinstance(planner, CloudPlannerClient):
+                planner.requests.complete(request_id)
+        if installed:
             return True, True
         reason = task.invalidation_reason or "PLAN_VALIDATION_FAILED"
-        planner.requests.complete(request_id)
         task.failure_history.append(
             {
                 "stage": "CLOUD_PLAN_VALIDATION",
@@ -542,7 +561,12 @@ def _cloud_unavailable_for_method(
     )
 
 
-def run_adaptive(
+def run_adaptive(*args, **kwargs) -> bool:
+    """Run the async orchestration loop from a synchronous entry point."""
+    return asyncio.run(run_adaptive_async(*args, **kwargs))
+
+
+async def run_adaptive_async(
     eco_agent: DeviceAgent,
     config_loader: ConfigLoader,
     goal: str,
@@ -550,6 +574,7 @@ def run_adaptive(
     task_type: str,
     task_parameters: dict[str, Any],
     max_actions: int,
+    transport: str | None = None,
     method: str = "full",
     fault_schedule: Optional[FaultSchedule] = None,
     ui_perturbation: Optional[UiPerturbationSchedule] = None,
@@ -561,7 +586,9 @@ def run_adaptive(
     fault_schedule = fault_schedule or FaultSchedule()
     ui_perturbation = ui_perturbation or UiPerturbationSchedule()
     adaptive_config = config_loader.get_adaptive_config()
-    llm_config = config_loader.get_llm_config()
+    rpc_config = adaptive_config.get("rpc", {})
+    rpc_address = (rpc_config.get("host", "127.0.0.1"), int(rpc_config.get("port", 9006)))
+    rpc_key = os.environ.get(rpc_config.get("api_key_env_var", "ADAPTIVE_AGENT_RPC_API_KEY"))
     runtime = AdaptiveRuntime.from_config_loader(config_loader)
     local_admission = runtime.whitelist.evaluate(task_type, goal.strip(), task_parameters)
     print(
@@ -569,7 +596,7 @@ def run_adaptive(
         f"task_type={task_type!r} allowed={local_admission.allowed} "
         f"reason={local_admission.reason}"
     )
-    print(f"Experiment method: {method}")
+    print(f"Adaptive controller policy: {method}")
     monitor = ConnectivityMonitor(
         _connectivity_config(adaptive_config.get("connectivity", {}))
     )
@@ -581,23 +608,19 @@ def run_adaptive(
     )
     executor = DeviceExecutorAdapter(eco_agent)
     observer = DeviceObserverAdapter(eco_agent)
-    cloud = CloudPlannerClient(
-        llm_config["api_url"],
-        llm_config["model_name"],
-        config_loader.get_llm_api_key(),
-        total_wait_budget_seconds=float(
-            llm_config.get(
-                "cloud_wait_budget_seconds",
-                adaptive_config.get("cloud_wait_budget_seconds", 60),
-            )
-        ),
-        max_retries=int(llm_config.get("max_retry", 3)),
-        temperature=float(llm_config.get("temperature", 0)),
-        max_tokens=int(llm_config.get("max_tokens", 2000)),
-        extra_body=llm_config.get("extra_body"),
-    )
+    planning_transport = transport or adaptive_config.get("planning_transport", "http")
+    if planning_transport == "rpc":
+        cloud = RPCCloudPlannerClient(
+            AsyncRPCClient(*rpc_address, timeout=float(rpc_config.get("planning_timeout_seconds", 60))),
+            rpc_key,
+        )
+    elif planning_transport == "http":
+        cloud = CloudPlannerClient.from_config_loader(config_loader)
+    else:
+        raise ValueError(f"Unsupported adaptive planning transport: {planning_transport}")
+
     sync_config = adaptive_config.get("sync", {})
-    sync_transport = str(sync_config.get("transport", "http")).lower()
+    sync_transport = transport or str(sync_config.get("transport", "http")).lower()
     if sync_transport == "memory":
         sync_client = InMemorySyncClient()
     elif sync_transport == "http":
@@ -606,6 +629,12 @@ def run_adaptive(
             sync_config.get("api_url", "http://127.0.0.1:8804/v1/sync"),
             api_key=get_sync_api_key(sync_key_env),
             timeout_seconds=float(sync_config.get("timeout_seconds", 15)),
+            max_retries=int(sync_config.get("max_retries", 3)),
+        )
+    elif sync_transport == "rpc":
+        sync_client = RPCCloudSyncClient(
+            AsyncRPCClient(*rpc_address, timeout=float(sync_config.get("timeout_seconds", 15))),
+            api_key=rpc_key,
             max_retries=int(sync_config.get("max_retries", 3)),
         )
     else:
@@ -626,8 +655,8 @@ def run_adaptive(
         if not _start_edge_only(runtime, task, task_type):
             return False
     else:
-        _probe_cloud(monitor, llm_config, cloud.api_key)
-        installed, cloud_available = _request_and_install_cloud_plan(
+        await _probe_cloud(monitor, cloud)
+        installed, cloud_available = await _request_and_install_cloud_plan(
             cloud,
             monitor,
             runtime,
@@ -679,10 +708,9 @@ def run_adaptive(
             )
         print(f"fault_phase={fault_schedule.phase(action_number)} planner_blocked={fault_active}")
         if method != "edge_only":
-            _probe_cloud(
+            await _probe_cloud(
                 monitor,
-                llm_config,
-                cloud.api_key,
+                cloud,
                 injected_failure=fault_active,
             )
         network = monitor.snapshot()
@@ -748,12 +776,19 @@ def run_adaptive(
         ):
             print("Starting LOCAL -> SYNC handback...")
             runtime.orchestrator.begin_sync(task)
-            sync_batch_id, sync_ack = runtime.orchestrator.synchronize(task, sync_client)
+            try:
+                sync_batch_id, sync_ack = await runtime.orchestrator.synchronize_async(task, sync_client)
+            except (OSError, EOFError, RuntimeError, ValueError) as exc:
+                runtime.orchestrator.enter_safe_wait(
+                    task, ["SYNC_FAILED"], ["NETWORK_STABLE_AND_SYNC_COMPLETE"]
+                )
+                print(f"Cloud synchronization failed ({type(exc).__name__})")
+                break
             print(
                 f"SYNC_ACKNOWLEDGED batch_id={sync_batch_id} "
                 f"state_version={sync_ack.accepted_state_version}"
             )
-            installed, available = _request_and_install_cloud_plan(
+            installed, available = await _request_and_install_cloud_plan(
                 cloud,
                 monitor,
                 runtime,
@@ -780,7 +815,7 @@ def run_adaptive(
             and network.status == NetworkStatus.STABLE
         ):
             print("NAIVE_FAILOVER returning to cloud without sync...")
-            installed, available = _request_and_install_cloud_plan(
+            installed, available = await _request_and_install_cloud_plan(
                 cloud,
                 monitor,
                 runtime,
@@ -822,7 +857,7 @@ def run_adaptive(
                     )
                     break
             else:
-                installed, available = _request_and_install_cloud_plan(
+                installed, available = await _request_and_install_cloud_plan(
                     cloud,
                     monitor,
                     runtime,

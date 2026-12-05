@@ -1,7 +1,12 @@
-# Python bytecode and tool caches
+# Python bytecode and virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
+.venv/
+venv/
+env/
+
+# Tests, linting and coverage
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -9,10 +14,10 @@ __pycache__/
 .coverage.*
 htmlcov/
 
-# Virtual environments and local environment files
-.venv/
-venv/
-env/
+# Local RPC integration test
+/tests/test_adaptive_rpc.py
+
+# Local environment variables and credentials
 .env
 .env.*
 !.env.example
@@ -26,13 +31,21 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+Desktop.ini
 
-# Device state, screenshots, and local research materials
+# Runtime state, screenshots and logs
 /data/
 /screen.png
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 *.log
 
-# Keep the synthetic task manifest used by the pilot runner.
-/experiments/*
-!/experiments/pilot_tasks.json
+# Legacy experiment output in local checkouts
+/experiments/
 /experiments.zip

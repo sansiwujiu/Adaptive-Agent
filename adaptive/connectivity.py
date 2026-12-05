@@ -117,6 +117,7 @@ class ConnectivityMonitor:
         connection_failed: bool = False,
         service_error: bool = False,
         rate_limited: bool = False,
+        service_error_type: Optional[str] = None,
         finished_at: Optional[datetime] = None,
         connection_event_id: Optional[str] = None,
     ) -> NetworkState:
@@ -130,7 +131,10 @@ class ConnectivityMonitor:
             self._last_plan_success = now
         if service_error or rate_limited or timed_out:
             self._service_fault_pending = True
-            self._last_error_type = "timeout" if timed_out else "rate_limited" if rate_limited else "service_error"
+            self._last_error_type = (
+                "timeout" if timed_out else "rate_limited" if rate_limited
+                else service_error_type or "service_error"
+            )
             if self.status == NetworkStatus.STABLE:
                 self.status = NetworkStatus.DEGRADED
         slow = latency_ms >= self.config.slow_plan_threshold_seconds * 1000

@@ -2,9 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from adaptive.cli import _resolve_escalation_for_method
-from run import parse_task_parameters
-from run_adaptive_experiments import build_parser
-from run_android_world import build_parser as build_android_world_parser
+from run import build_parser, parse_task_parameters
 
 
 class TaskParameterParsingTest(unittest.TestCase):
@@ -30,18 +28,23 @@ class TaskParameterParsingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "KEY=VALUE"):
             parse_task_parameters("{}", ["app_name"])
 
-    def test_experiment_method_defaults_to_full(self):
+    def test_adaptive_method_defaults_to_full(self):
         self.assertEqual(build_parser().parse_args([]).method, "full")
 
-    def test_experiment_runners_accept_both_executor_names(self):
-        for parser_factory in (build_parser, build_android_world_parser):
-            parser = parser_factory()
-            self.assertEqual(parser.parse_args([]).agent, "mai-ui")
-            for name in ("ui-tars", "eco_ui-tars"):
-                with self.subTest(parser=parser_factory.__module__, name=name):
-                    self.assertEqual(parser.parse_args(["--agent", name]).agent, "ui-tars")
+    def test_runner_accepts_both_executor_names(self):
+        parser = build_parser()
+        self.assertEqual(parser.parse_args([]).agent, "mai-ui")
+        for name in ("ui-tars", "eco_ui-tars"):
+            with self.subTest(name=name):
+                self.assertEqual(parser.parse_args(["--agent", name]).agent, "ui-tars")
 
-    def test_experiment_method_accepts_controlled_baselines(self):
+    def test_runner_selects_rpc_or_http(self):
+        parser = build_parser()
+        self.assertIsNone(parser.parse_args([]).transport)
+        for transport in ("rpc", "http"):
+            self.assertEqual(parser.parse_args(["--transport", transport]).transport, transport)
+
+    def test_adaptive_method_accepts_controller_policies(self):
         for method in ("cloud_only", "edge_only", "naive_failover", "full"):
             with self.subTest(method=method):
                 self.assertEqual(

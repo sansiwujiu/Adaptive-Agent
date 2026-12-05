@@ -2,7 +2,6 @@ import unittest
 
 from adaptive.fault_injection import FaultSchedule, UiPerturbationSchedule
 from adaptive.models import GoalFact, TaskState
-from run_android_world import _fault_status
 
 
 class FaultScheduleTests(unittest.TestCase):
@@ -54,7 +53,6 @@ class FaultScheduleTests(unittest.TestCase):
         schedule = FaultSchedule(after_fact="wifi=OFF", duration_actions=2)
         self.assertFalse(schedule.active(5, task))
         self.assertFalse(schedule.triggered)
-        self.assertEqual(_fault_status(schedule), "FAULT_NOT_TRIGGERED")
 
     def test_step_id_trigger_is_supported(self):
         task = TaskState.new("Open Settings")

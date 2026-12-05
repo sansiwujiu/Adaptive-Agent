@@ -240,7 +240,7 @@ ActionResult\in\{SUCCESS,FAILED,UNCERTAIN,EXECUTION\_ERROR\}
 StepProgress\in\{IN\_PROGRESS,STEP\_COMPLETED,STEP\_BLOCKED,STEP\_UNKNOWN\}
 \]
 
-界面发生变化并不等于步骤完成，任务结束也不能只由计划耗尽推断。系统只有在观察器或 AndroidWorld 官方判定器提供任务级证据后，才进入 `COMPLETED`：
+界面发生变化并不等于步骤完成，任务结束也不能只由计划耗尽推断。系统需要观察器或设备校验提供任务级证据，才能进入 `COMPLETED`。
 
 \[
 Complete(g)\Leftrightarrow taskProgress=TASK\_COMPLETED
@@ -424,7 +424,7 @@ ack.acceptedStateVersion=v_t
 IDs(\Delta E_t)\subseteq ack.acceptedEventIds
 \]
 
-若 ACK 丢失，原同步批次仍保留在 outbox 中并可使用相同事件标识重传；云端按事件 ID 幂等接收。这样可在“不丢事件”和“不重复应用事件”之间取得一致性。
+若 ACK 丢失，设备使用原批次 ID 和 outbox 中的原始内容重传。云端在同一 SQLite 事务中保存状态、批次指纹和 ACK，服务重启后仍可返回原 ACK。设备先处理未确认批次，再上传其后产生的事件。
 
 ## 11. 任务状态转移函数
 
@@ -523,14 +523,14 @@ R_{unsafe}=0,\qquad R_{duplicate}=0
 | 任务、计划、动作、观测和风险数据结构 | `adaptive/models.py` |
 | 任务状态持久化、事件和 Action Ledger | `adaptive/storage.py` |
 | 网络滑动窗口与迟滞状态机 | `adaptive/connectivity.py` |
-| 云端规划、本地 Mini-Planner 和计划校验 | `adaptive/planners.py` |
+| 云端规划、本地 Mini-Planner 和计划校验 | `adaptive/planners.py`、`adaptive/rpc_planner.py` |
 | 云/端控制权切换和同步状态机 | `adaptive/orchestrator.py`、`adaptive/handover.py` |
 | 动作安全门和一次性确认 | `adaptive/safety.py` |
 | 动作执行结算、失败与升级判定 | `adaptive/execution.py` |
 | 白名单本地准入 | `adaptive/whitelist.py`、`config/task_whitelist.yaml` |
-| 增量同步包、ACK 与 HTTP 同步 | `adaptive/sync.py`、`adaptive/sync_server.py` |
-| 自适应主循环与实验基线 | `adaptive/cli.py` |
-| AndroidWorld 环境适配与官方判分 | `integrations/android_world.py`、`run_android_world.py` |
+| 增量同步包、ACK 与 HTTP/RPC 同步 | `adaptive/sync.py`、`adaptive/sync_server.py` |
+| 自适应执行循环 | `adaptive/cli.py` |
+| RPC 云端规划、健康探测和同步服务 | `rpc_runtime/cloud_service.py` |
 
 ## 16. 本章小结
 

@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import asyncio
 from dataclasses import asdict, dataclass
 import hashlib
 import time
 from typing import Any, Optional
+from uuid import uuid4
 
 import requests
+
+from rpc_runtime.async_client import AsyncRPCClient
+from rpc_runtime.protocol import MAX_REQUEST_BUDGET, RPCMethodError
 
 from .models import TaskState
 from .storage import SQLiteStateStore
@@ -28,6 +33,7 @@ class SyncPackage:
     retry_history: dict[str, int]
     action_ledger_delta: list[str]
     unresolved_side_effects: list[str]
+    batch_id: str | None = None
 
 
 @dataclass
@@ -45,6 +51,27 @@ class CloudSyncClient(ABC):
     @abstractmethod
     def synchronize(self, package: SyncPackage) -> SyncAck:
         raise NotImplementedError
+
+    async def synchronize_async(self, package: SyncPackage) -> SyncAck:
+        return await asyncio.to_thread(self.synchronize, package)
+
+
+def _decode_sync_ack(body: Any) -> SyncAck:
+    if not isinstance(body, dict) or (
+        type(body.get("accepted_state_version")) is not int
+        or not isinstance(body.get("accepted_event_ids"), list)
+        or not all(isinstance(item, str) for item in body["accepted_event_ids"])
+        or not isinstance(body.get("conflicts"), list)
+        or type(body.get("replan_required")) is not bool
+    ):
+        raise ValueError("Invalid cloud sync ACK")
+    return SyncAck(
+        accepted_state_version=body["accepted_state_version"],
+        accepted_event_ids=body["accepted_event_ids"],
+        conflicts=body["conflicts"],
+        replan_required=body["replan_required"],
+        plan=body.get("plan"),
+    )
 
 
 class InMemorySyncClient(CloudSyncClient):
@@ -96,27 +123,7 @@ class HttpCloudSyncClient(CloudSyncClient):
                     timeout=self.timeout_seconds,
                 )
                 response.raise_for_status()
-                body = response.json()
-                required = {
-                    "accepted_state_version",
-                    "accepted_event_ids",
-                    "conflicts",
-                    "replan_required",
-                }
-                missing = required - set(body)
-                if missing:
-                    raise ValueError(f"Sync ACK missing fields: {sorted(missing)}")
-                if not isinstance(body["accepted_event_ids"], list):
-                    raise ValueError("Sync ACK accepted_event_ids must be a list")
-                if not isinstance(body["conflicts"], list):
-                    raise ValueError("Sync ACK conflicts must be a list")
-                return SyncAck(
-                    accepted_state_version=int(body["accepted_state_version"]),
-                    accepted_event_ids=[str(x) for x in body["accepted_event_ids"]],
-                    conflicts=list(body["conflicts"]),
-                    replan_required=bool(body["replan_required"]),
-                    plan=body.get("plan"),
-                )
+                return _decode_sync_ack(response.json())
             except Exception as exc:
                 last_error = exc
                 if attempt + 1 < self.max_retries:
@@ -125,13 +132,54 @@ class HttpCloudSyncClient(CloudSyncClient):
         raise RuntimeError(f"Cloud synchronization failed after {self.max_retries} attempts: {last_error}")
 
 
+class RPCCloudSyncClient(CloudSyncClient):
+    def __init__(self, client: AsyncRPCClient, *, api_key: str | None, max_retries: int = 3):
+        self.client = client
+        self.api_key = api_key
+        self.max_retries = max(1, max_retries)
+
+    def synchronize(self, package: SyncPackage) -> SyncAck:
+        return asyncio.run(self.synchronize_async(package))
+
+    async def synchronize_async(self, package: SyncPackage) -> SyncAck:
+        payload = asdict(package)
+        batch_id = package.batch_id or str(uuid4())
+        payload["batch_id"] = batch_id
+        params = {"package": payload, "api_key": self.api_key}
+        for attempt in range(self.max_retries):
+            try:
+                result = await self.client.call(
+                    "state.sync",
+                    params,
+                    request_id=batch_id,
+                    server_budget=min(self.client.timeout, MAX_REQUEST_BUDGET),
+                )
+            except (OSError, asyncio.IncompleteReadError, RPCMethodError) as exc:
+                retryable = not isinstance(exc, RPCMethodError) or exc.code in {
+                    "SERVER_OVERLOADED", "DEADLINE_EXCEEDED",
+                }
+                if not retryable or attempt + 1 == self.max_retries:
+                    raise
+                await asyncio.sleep(0.5 * (2 ** attempt))
+            else:
+                return _decode_sync_ack(result)
+        raise AssertionError("At least one sync attempt is required")
+
+
 class ContextPackager:
     def __init__(self, store: SQLiteStateStore):
         self.store = store
 
     def build(self, task: TaskState) -> tuple[str, SyncPackage]:
-        events = self.store.events_since(task.task_id, task.cloud_ack_state_version)
         start = task.cloud_ack_state_version + 1
+        pending = self.store.pending_sync_batch(task.task_id, start)
+        if pending is not None:
+            batch_id, payload = pending
+            payload["batch_id"] = batch_id
+            payload["event_range"] = tuple(payload["event_range"])
+            return batch_id, SyncPackage(**payload)
+
+        events = self.store.events_since(task.task_id, task.cloud_ack_state_version)
         end = task.state_version
         snapshot = task.to_dict()
         sensitive_names = {
@@ -164,4 +212,5 @@ class ContextPackager:
             unresolved_side_effects=list(task.unresolved_side_effect_actions),
         )
         batch_id = self.store.save_sync_batch(task.task_id, start, end, asdict(package))
+        package.batch_id = batch_id
         return batch_id, package

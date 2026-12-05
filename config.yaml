@@ -90,7 +90,13 @@ adaptive:
   enabled: true
   database_path: "data/adaptive_agent_state.sqlite3"
   whitelist_path: "config/task_whitelist.yaml"
+  planning_transport: "http"
   cloud_wait_budget_seconds: 60
+  rpc:
+    host: "127.0.0.1"
+    port: 9006
+    planning_timeout_seconds: 60
+    api_key_env_var: "ADAPTIVE_AGENT_RPC_API_KEY"
   sync_retry_limit: 3
   local_retry_limit: 2
   no_progress_limit: 2

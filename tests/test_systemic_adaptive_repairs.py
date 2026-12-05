@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 
 from adaptive.cli import _request_cloud_plan
@@ -177,9 +178,9 @@ class FailureClassificationTests(unittest.TestCase):
     def test_invalid_json_does_not_report_network_unavailable(self):
         task = TaskState.new("Open Settings")
         monitor = ConnectivityMonitor()
-        request_id, plan, cloud_reachable = _request_cloud_plan(
+        request_id, plan, cloud_reachable = asyncio.run(_request_cloud_plan(
             _InvalidPlanner(), monitor, task
-        )
+        ))
         self.assertIsNone(request_id)
         self.assertIsNone(plan)
         self.assertTrue(cloud_reachable)

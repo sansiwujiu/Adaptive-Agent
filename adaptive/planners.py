@@ -11,6 +11,9 @@ from uuid import uuid4
 
 import requests
 
+from config import ConfigLoader
+from rpc_runtime.request_control import RequestControl
+
 from .models import (
     CloudPlan,
     Controller,
@@ -433,16 +436,53 @@ class CloudPlannerClient:
         self.monotonic_fn = monotonic_fn
         self.requests = PlanningRequestManager()
 
+    @classmethod
+    def from_config_loader(cls, config: ConfigLoader) -> "CloudPlannerClient":
+        llm = config.get_llm_config()
+        return cls(
+            llm["api_url"],
+            llm["model_name"],
+            config.get_llm_api_key(),
+            total_wait_budget_seconds=float(llm.get(
+                "cloud_wait_budget_seconds",
+                config.get_adaptive_config().get("cloud_wait_budget_seconds", 60),
+            )),
+            max_retries=int(llm.get("max_retry", 3)),
+            temperature=float(llm.get("temperature", 0)),
+            max_tokens=int(llm.get("max_tokens", 2000)),
+            extra_body=llm.get("extra_body"),
+        )
+
     def request_plan(self, task: TaskState, context: dict[str, Any]) -> tuple[str, CloudPlan]:
         request_id = self.requests.create(task)
+        try:
+            return request_id, self.generate_plan(task, context, request_id)
+        except Exception:
+            self.requests.invalidate(request_id)
+            raise
+
+    def generate_plan(
+        self,
+        task: TaskState,
+        context: dict[str, Any],
+        request_id: str,
+        *,
+        control: RequestControl | None = None,
+    ) -> CloudPlan:
         prompt = self._prompt(task, request_id, context)
         started = self.monotonic_fn()
+
+        def remaining_budget() -> float:
+            remaining = self.total_wait_budget_seconds - (self.monotonic_fn() - started)
+            return min(remaining, control.remaining()) if control is not None else remaining
+
         delay = 1.0
         last_error: Optional[Exception] = None
         last_kind = FailureKind.CLOUD_SERVICE_ERROR
         for attempt in range(self.max_retries):
-            elapsed = self.monotonic_fn() - started
-            remaining = self.total_wait_budget_seconds - elapsed
+            if control is not None:
+                control.check()
+            remaining = remaining_budget()
             if remaining <= 0:
                 break
             try:
@@ -470,7 +510,6 @@ class CloudPlannerClient:
                     raise ValueError(
                         f"Planner JSON was truncated at max_tokens={self.max_tokens}"
                     )
-                print("\nPlanning output:\n", content)
                 try:
                     raw_plan = _extract_json(content)
                 except (ValueError, json.JSONDecodeError) as exc:
@@ -481,7 +520,7 @@ class CloudPlannerClient:
                 except (KeyError, TypeError, ValueError) as exc:
                     last_kind = FailureKind.PLAN_SCHEMA_INVALID
                     raise exc
-                return request_id, plan
+                return plan
             except Exception as exc:
                 last_error = exc
                 if isinstance(exc, requests.ConnectionError):
@@ -505,12 +544,16 @@ class CloudPlannerClient:
                     f"validator: {exc}. Return a corrected JSON object. In "
                     'particular, plan_source must be the exact string "CLOUD".'
                 )
-                remaining = self.total_wait_budget_seconds - (self.monotonic_fn() - started)
+                remaining = remaining_budget()
                 if attempt + 1 >= self.max_retries or remaining <= delay:
                     break
-                self.sleep_fn(delay)
+                if control is None:
+                    self.sleep_fn(delay)
+                else:
+                    control.sleep(delay)
                 delay *= 2
-        self.requests.invalidate(request_id)
+        if control is not None:
+            control.check()
         raise PlanningFailure(
             last_kind,
             f"Cloud planning did not return a valid plan within the total wait budget: {last_error}",

@@ -1,15 +1,15 @@
-"""Durable HTTP server for Adaptive-Agent state synchronization."""
+"""Durable state synchronization repository and HTTP endpoint."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sqlite3
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
-from typing import Any
+from typing import Any, Callable
 
 if __package__:
     from .sync_auth import SYNC_API_KEY_ENV, get_sync_api_key
@@ -21,7 +21,6 @@ class SyncRepository:
     def __init__(self, database_path: str | Path):
         self.path = Path(database_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = Lock()
         with closing(self._connect()) as conn:
             conn.executescript(
                 """
@@ -37,6 +36,13 @@ class SyncRepository:
                     event_json TEXT NOT NULL,
                     PRIMARY KEY (task_id, event_id)
                 );
+                CREATE TABLE IF NOT EXISTS synchronized_batches (
+                    task_id TEXT NOT NULL,
+                    batch_id TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    ack_json TEXT NOT NULL,
+                    PRIMARY KEY (task_id, batch_id)
+                );
                 """
             )
 
@@ -45,7 +51,9 @@ class SyncRepository:
         conn.row_factory = sqlite3.Row
         return conn
 
-    def accept(self, package: dict[str, Any]) -> dict[str, Any]:
+    def accept(
+        self, package: dict[str, Any], *, check: Callable[[], None] | None = None
+    ) -> dict[str, Any]:
         required = {
             "cloud_ack_state_version",
             "current_state_version",
@@ -57,23 +65,65 @@ class SyncRepository:
         if missing:
             raise ValueError(f"Sync package missing fields: {sorted(missing)}")
         snapshot = package["task_snapshot"]
+        if not isinstance(snapshot, dict):
+            raise ValueError("Sync package task_snapshot must be an object")
         task_id = str(snapshot.get("task_id") or "")
         if not task_id:
             raise ValueError("Sync package task_snapshot.task_id is required")
         current = int(package["current_state_version"])
         prior_ack = int(package["cloud_ack_state_version"])
-        events = list(package["events"])
+        events = package["events"]
+        if not isinstance(events, list) or not all(isinstance(event, dict) for event in events):
+            raise ValueError("Sync package events must be an array of objects")
         event_ids = [str(event.get("event_id") or "") for event in events]
-        if any(not event_id for event_id in event_ids):
-            raise ValueError("Every synchronized event must contain event_id")
+        if any(not event_id for event_id in event_ids) or len(set(event_ids)) != len(event_ids):
+            raise ValueError("Sync package event IDs must be unique and nonempty")
+        if prior_ack < 0 or current < prior_ack:
+            raise ValueError("Invalid synchronization version range")
+        event_range = package["event_range"]
+        if (
+            not isinstance(event_range, (list, tuple))
+            or tuple(event_range) != (prior_ack + 1, current)
+            or len(events) != current - prior_ack
+            or any(event.get("state_version") != version for version, event in enumerate(events, prior_ack + 1))
+        ):
+            raise ValueError("Sync package must contain every version in event_range")
+        encoded = json.dumps(
+            package, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode()
+        fingerprint = hashlib.sha256(encoded).hexdigest()
+        batch_id = package.get("batch_id")
+        if batch_id is None:
+            # Older HTTP clients identify a retransmission by its exact contents.
+            batch_id = f"sha256:{fingerprint}"
+        elif not isinstance(batch_id, str) or not batch_id or len(batch_id) > 128:
+            raise ValueError("Invalid sync batch_id")
 
-        with self.lock, closing(self._connect()) as conn:
+        with closing(self._connect()) as conn, conn:
+            # Serialize the replay lookup with writes even across HTTP/RPC processes.
+            conn.execute("BEGIN IMMEDIATE")
+            if check is not None:
+                check()
             row = conn.execute(
                 "SELECT accepted_state_version FROM synchronized_tasks WHERE task_id = ?",
                 (task_id,),
             ).fetchone()
             server_version = int(row["accepted_state_version"]) if row else 0
-            if row and prior_ack != server_version:
+            replay = conn.execute(
+                "SELECT fingerprint, ack_json FROM synchronized_batches WHERE task_id = ? AND batch_id = ?",
+                (task_id, batch_id),
+            ).fetchone()
+            if replay is not None:
+                if replay["fingerprint"] == fingerprint:
+                    return json.loads(replay["ack_json"])
+                return {
+                    "accepted_state_version": server_version,
+                    "accepted_event_ids": [],
+                    "conflicts": [{"type": "BATCH_ID_CONFLICT"}],
+                    "replan_required": True,
+                    "plan": None,
+                }
+            if prior_ack != server_version:
                 return {
                     "accepted_state_version": server_version,
                     "accepted_event_ids": [],
@@ -82,14 +132,6 @@ class SyncRepository:
                         "device_cloud_ack_state_version": prior_ack,
                         "server_state_version": server_version,
                     }],
-                    "replan_required": True,
-                    "plan": None,
-                }
-            if current < server_version:
-                return {
-                    "accepted_state_version": server_version,
-                    "accepted_event_ids": [],
-                    "conflicts": [{"type": "STALE_DEVICE_STATE"}],
                     "replan_required": True,
                     "plan": None,
                 }
@@ -109,14 +151,20 @@ class SyncRepository:
                 """,
                 (task_id, current, json.dumps(snapshot, ensure_ascii=False)),
             )
-            conn.commit()
-        return {
-            "accepted_state_version": current,
-            "accepted_event_ids": event_ids,
-            "conflicts": [],
-            "replan_required": True,
-            "plan": None,
-        }
+            ack = {
+                "accepted_state_version": current,
+                "accepted_event_ids": event_ids,
+                "conflicts": [],
+                "replan_required": True,
+                "plan": None,
+            }
+            conn.execute(
+                "INSERT INTO synchronized_batches(task_id, batch_id, fingerprint, ack_json) VALUES (?, ?, ?, ?)",
+                (task_id, batch_id, fingerprint, json.dumps(ack)),
+            )
+            if check is not None:
+                check()
+        return ack
 
 
 def make_handler(repository: SyncRepository, api_key: str | None):

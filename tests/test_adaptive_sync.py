@@ -115,6 +115,9 @@ class AdaptiveSyncTest(unittest.TestCase):
 
         payload = asdict(package)
         first = repository.accept(payload)
+        self.assertEqual(repository.accept(payload), first)
+        # A fresh batch starts after the acknowledged range and uses a new ID.
+        payload["batch_id"] = "next-batch"
         payload["cloud_ack_state_version"] = first["accepted_state_version"]
         payload["events"] = []
         payload["event_range"] = [first["accepted_state_version"] + 1, first["accepted_state_version"]]

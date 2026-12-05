@@ -274,6 +274,26 @@ class SQLiteStateStore:
             )
         return batch_id
 
-    def acknowledge_sync_batch(self, batch_id: str) -> None:
+    def pending_sync_batch(self, task_id: str, start: int) -> tuple[str, dict[str, Any]] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT batch_id, package_json FROM sync_outbox
+                WHERE task_id=? AND from_version=? AND acknowledged=0
+                ORDER BY to_version, created_at, rowid LIMIT 1
+                """,
+                (task_id, start),
+            ).fetchone()
+        if row is None:
+            return None
+        return row["batch_id"], json.loads(row["package_json"])
+
+    def acknowledge_sync_batch(self, batch_id: str, task: TaskState) -> None:
         with self.transaction() as conn:
-            conn.execute("UPDATE sync_outbox SET acknowledged=1 WHERE batch_id=?", (batch_id,))
+            update = conn.execute(
+                "UPDATE sync_outbox SET acknowledged=1 WHERE batch_id=? AND task_id=? AND acknowledged=0",
+                (batch_id, task.task_id),
+            )
+            if update.rowcount != 1:
+                raise ValueError("Sync batch is missing or already acknowledged")
+            self._write_event(conn, task, "SYNC_ACKNOWLEDGED", {"batch_id": batch_id})

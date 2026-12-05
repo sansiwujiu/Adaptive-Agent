@@ -37,7 +37,7 @@ def capture_and_encode(device_image_path="/data/local/tmp/screen.png", local_ima
 class DeviceAgent:
     def __init__(
             self,
-            llm: infer.Gpt4Wrapper,
+            llm: infer.Gpt4Wrapper | None,
             slm: infer.SLMWrapper,
             name=DEFAULT_EXECUTOR,
             wait_after_action_seconds: float = 2.0,
@@ -47,7 +47,7 @@ class DeviceAgent:
         
         Args:
             env: The environment.
-            llm: The multimodal LLM wrapper.
+            llm: The multimodal LLM wrapper used by legacy mode.
             slm: The small language model wrapper.
             name: The name of the agent.
             wait_after_action_seconds: The number of seconds to wait after an action

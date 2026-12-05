@@ -82,7 +82,7 @@ def send_home(selected_device):
     return proc.returncode
 
 
-if __name__ == "__main__":
+def build_parser():
     parser = argparse.ArgumentParser(description='Run Adaptive-Agent on an Android device.')
     parser.add_argument(
         '--agent', type=normalize_executor_name, choices=EXECUTOR_NAMES,
@@ -103,10 +103,15 @@ if __name__ == "__main__":
         help='Use the connectivity-adaptive state machine or the legacy loop',
     )
     parser.add_argument(
+        '--transport',
+        choices=('http', 'rpc'),
+        help='Override the adaptive cloud planning and sync transports',
+    )
+    parser.add_argument(
         '--method',
         choices=('cloud_only', 'edge_only', 'naive_failover', 'full'),
         default='full',
-        help='Controlled adaptive experiment method (default: full)',
+        help='Adaptive controller policy (default: full)',
     )
     parser.add_argument(
         '--task-type',
@@ -133,7 +138,7 @@ if __name__ == "__main__":
         default=MAX_STEPS,
         help='Maximum number of atomic GUI actions in adaptive mode',
     )
-    parser.add_argument('--seed', type=int, default=0, help='Experiment random seed')
+    parser.add_argument('--seed', type=int, default=0, help='Random seed')
     parser.add_argument(
         '--fault-at-action',
         type=int,
@@ -173,9 +178,13 @@ if __name__ == "__main__":
     parser.add_argument(
         '--invalidate-plan-on-perturbation',
         action='store_true',
-        help='Oracle experiment: mark the cached plan invalid when UI perturbation fires',
+        help='Invalidate the cached plan when the injected UI perturbation fires',
     )
-    args = parser.parse_args()
+    return parser
+
+
+if __name__ == "__main__":
+    args = build_parser().parse_args()
     random.seed(args.seed)
 
     # List and select device
@@ -186,10 +195,9 @@ if __name__ == "__main__":
     # Load configuration
     config = load_config('config.yaml')
     config.set_llm_profile(args.cloud_profile)
-    model_name = config.get_llm_config().get('model_name', 'gpt-4o')
 
     agent = DeviceAgent(
-        infer.Gpt4Wrapper(model_name, config_loader=config),
+        infer.Gpt4Wrapper(config_loader=config) if args.runtime == 'legacy' else None,
         infer.SLMWrapper(args.agent),
         name=args.agent,
         config_loader=config,
@@ -214,6 +222,7 @@ if __name__ == "__main__":
             task_type=args.task_type,
             task_parameters=task_parameters,
             max_actions=args.max_actions,
+            transport=args.transport,
             method=args.method,
             fault_schedule=FaultSchedule(
                 start_action=args.fault_at_action,
